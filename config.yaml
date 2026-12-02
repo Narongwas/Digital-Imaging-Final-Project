@@ -1,0 +1,46 @@
+# GeoSEAN classification settings. Values are those of the paper run
+# (https://github.com/0xRafie/geosean, configs/default.yaml). Every key is required.
+
+seed: 66
+data_dir: data/asean-geolocation # metadata.csv + images/<COUNTRY_CODE>/
+output_dir: outputs
+cache_dir: outputs/feature_cache # CLIP features, reused across runs
+
+clip_model: openai/clip-vit-large-patch14 # frozen encoder
+batch_size: 32 # images per CLIP forward pass
+num_workers: 2 # image-loading processes
+
+# source_sequence_aware: the paper's 70/10/20 split. Groups images by country, source and
+# blocks of `sequence_group_size` frames, so neighbouring frames never cross splits. Needs
+# the Kaggle copy's file names (images/TH/TH_geoguessr_0060.jpg).
+# stratified: plain per-country split, for the Hugging Face copy (neutral file names).
+split_strategy: source_sequence_aware
+train_size: 0.7
+val_size: 0.1 # test gets the rest
+sequence_group_size: 10
+
+zero_shot_templates:
+  - A Street View photo in {country}.
+  - a street scene in {country}
+  - a geolocation photo from {country}
+  - a road scene in {country}
+  - a photo taken in {country}
+
+# Grid searches pick the best validation accuracy (4 decimals), ties by weighted F1.
+mlp_grid: # 32 candidates
+  hidden_dim: [192, 256]
+  num_layers: [1, 2]
+  dropout: [0.2, 0.4]
+  activation: [gelu, silu]
+  lr: [0.001, 0.0005]
+mlp_batch_size: 128
+mlp_weight_decay: 0.0001
+mlp_max_epochs: 120
+mlp_patience: 12 # early stopping on validation accuracy
+
+lightgbm_grid: # 8 candidates
+  n_estimators: [200, 400]
+  num_leaves: [31, 63]
+  learning_rate: [0.03, 0.1]
+  subsample: [0.9]
+  colsample_bytree: [0.9]

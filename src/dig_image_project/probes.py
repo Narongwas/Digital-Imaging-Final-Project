@@ -1,0 +1,165 @@
+"""Classifiers on frozen CLIP features: the MLP probe and LightGBM, each tuned by grid search."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import torch
+import torch.nn.functional as F
+from lightgbm import LGBMClassifier
+from sklearn.metrics import accuracy_score, f1_score
+from torch import nn
+
+from dig_image_project.config import Config
+from dig_image_project.encoder import DEVICE
+
+
+class MLPProbe(nn.Module):
+    # Same layer layout as the released GeoSEAN probe, so its weights load unchanged.
+    def __init__(
+        self,
+        input_dim: int,
+        num_classes: int,
+        hidden_dim=256,
+        num_layers=1,
+        dropout=0.2,
+        activation="gelu",
+    ):
+        super().__init__()
+        act = {"gelu": nn.GELU, "relu": nn.ReLU, "silu": nn.SiLU}[activation]
+        layers = [nn.LayerNorm(input_dim)]
+        for i in range(num_layers):
+            layers += [
+                nn.Linear(hidden_dim if i else input_dim, hidden_dim),
+                act(),
+                nn.Dropout(dropout),
+            ]
+        layers.append(nn.Linear(hidden_dim, num_classes))
+        self.net = nn.Sequential(*layers)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.net(x)
+
+
+@dataclass
+class MLPClassifier:
+    """MLPProbe plus the train-split standardization of its input features."""
+
+    model: MLPProbe
+    model_kwargs: dict
+    mean: np.ndarray
+    std: np.ndarray
+
+    @torch.no_grad()
+    def predict_proba(self, X: np.ndarray) -> np.ndarray:
+        self.model.eval()
+        x = torch.as_tensor(
+            (X - self.mean) / self.std, dtype=torch.float32, device=DEVICE
+        )
+        return self.model(x).softmax(-1).cpu().numpy()
+
+    def predict(self, X: np.ndarray) -> np.ndarray:
+        return self.predict_proba(X).argmax(1)
+
+    def save(self, path: Path, class_names: list[str], encoder: str) -> None:
+        """Write the format of GeoSEAN's released clip_vitl14_mlp_probe.pt."""
+        torch.save(
+            {
+                "state_dict": {k: v.cpu() for k, v in self.model.state_dict().items()},
+                "feature_mean": torch.as_tensor(self.mean, dtype=torch.float32),
+                "feature_std": torch.as_tensor(self.std, dtype=torch.float32),
+                "params": {"model_kwargs": self.model_kwargs},
+                "class_names": list(class_names),
+                "encoder": encoder,
+                "probe": "mlp_grid_search_probe",
+            },
+            path,
+        )
+
+    @classmethod
+    def load(cls, path: str) -> tuple[MLPClassifier, list[str], str]:
+        """Return (classifier, class_names, encoder name). Also reads the released GeoSEAN probe."""
+        saved = torch.load(path, map_location="cpu", weights_only=True)
+        mean, std = saved["feature_mean"].numpy(), saved["feature_std"].numpy()
+        kwargs = saved["params"]["model_kwargs"]
+        model = MLPProbe(mean.shape[-1], len(saved["class_names"]), **kwargs)
+        model.load_state_dict(saved["state_dict"])
+        return (
+            cls(model.to(DEVICE), kwargs, mean, std),
+            list(saved["class_names"]),
+            saved["encoder"],
+        )
+
+
+def fit_mlp(
+    cfg: Config, params: dict, X_train, y_train, X_val, y_val, num_classes: int
+) -> MLPClassifier:
+    """AdamW + cross-entropy; keeps the epoch with the best validation accuracy, stops after `mlp_patience` without one."""
+    torch.manual_seed(cfg.seed)
+    kwargs = {k: v for k, v in params.items() if k != "lr"}
+    mean = X_train.mean(0, keepdims=True)
+    std = X_train.std(0, keepdims=True) + 1e-6
+    clf = MLPClassifier(
+        MLPProbe(X_train.shape[1], num_classes, **kwargs).to(DEVICE), kwargs, mean, std
+    )
+    x = torch.as_tensor((X_train - mean) / std, dtype=torch.float32, device=DEVICE)
+    y = torch.tensor(y_train, device=DEVICE)
+    optimizer = torch.optim.AdamW(
+        clf.model.parameters(), lr=params["lr"], weight_decay=cfg.mlp_weight_decay
+    )
+    best_acc, best_state, bad_epochs = -1.0, None, 0
+    for _ in range(cfg.mlp_max_epochs):
+        clf.model.train()
+        for idx in torch.randperm(len(x)).split(cfg.mlp_batch_size):
+            loss = F.cross_entropy(clf.model(x[idx]), y[idx])
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
+        acc = accuracy_score(y_val, clf.predict(X_val))
+        if acc > best_acc:
+            best_acc, best_state, bad_epochs = (
+                acc,
+                {k: v.clone() for k, v in clf.model.state_dict().items()},
+                0,
+            )
+        else:
+            bad_epochs += 1
+            if bad_epochs >= cfg.mlp_patience:
+                break
+    clf.model.load_state_dict(best_state)
+    return clf
+
+
+def fit_lightgbm(cfg: Config, params: dict, X_train, y_train) -> LGBMClassifier:
+    clf = LGBMClassifier(
+        objective="multiclass", random_state=cfg.seed, n_jobs=-1, verbosity=-1, **params
+    )
+    return clf.fit(X_train, y_train)
+
+
+def grid_search(
+    name: str, candidates, fit: Callable[[dict], object], X_val, y_val, output_dir: Path
+):
+    """Fit every candidate; return the one with the best validation accuracy at 4 decimals, ties by weighted F1.
+
+    Writes every candidate's validation scores to <output_dir>/<name>_grid_search.csv.
+    """
+    rows, best = [], None
+    for i, params in enumerate(candidates, 1):
+        model = fit(params)
+        pred = model.predict(X_val)
+        row = {
+            **params,
+            "val_accuracy": accuracy_score(y_val, pred),
+            "val_f1": f1_score(y_val, pred, average="weighted", zero_division=0),
+        }
+        rows.append(row)
+        print(f"{name} {i}: {row}")
+        key = (round(row["val_accuracy"], 4), row["val_f1"])
+        if best is None or key > best[0]:
+            best = (key, model, params)
+    pd.DataFrame(rows).to_csv(output_dir / f"{name}_grid_search.csv", index=False)
+    print(f"{name} selected: {best[2]}")
+    return best[1]

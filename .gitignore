@@ -10,5 +10,5 @@ wheels/
 .venv
 
 # Datasets, weights, run outputs
-data/
+/data/
 outputs/

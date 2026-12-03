@@ -14,7 +14,10 @@ from sklearn.metrics import accuracy_score, f1_score
 from torch import nn
 
 from dig_image_project.config import Config
-from dig_image_project.encoder import DEVICE
+from dig_image_project.model.encoder import DEVICE
+
+# Where train saves each trained head and evaluate loads it, inside <output_dir>.
+HEAD_FILES = {"mlp": "clip_vitl14_mlp_probe.pt", "lightgbm": "lightgbm_head.pkl"}
 
 
 class MLPProbe(nn.Module):

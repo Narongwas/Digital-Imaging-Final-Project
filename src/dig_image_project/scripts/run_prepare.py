@@ -6,7 +6,7 @@ from dig_image_project.scripts import config_from_args
 def main(argv: list[str] | None = None) -> None:
     cfg = config_from_args(__doc__, argv)
     # Imported after the config loads, so a config error shows without waiting for pandas.
-    from dig_image_project.osv5m import prepare
+    from dig_image_project.data.osv5m import prepare
 
     prepare(cfg)
 

@@ -5,7 +5,7 @@ Run: uv run python tests/test_data.py (pytest also collects the test_ functions)
 
 import pandas as pd
 
-from dig_image_project.osv5m import cap_for, country_name, sample, val_sequences
+from dig_image_project.data.osv5m import cap_for, country_name, sample, val_sequences
 
 
 def rows(counts: dict[str, int], per_sequence: int) -> pd.DataFrame:

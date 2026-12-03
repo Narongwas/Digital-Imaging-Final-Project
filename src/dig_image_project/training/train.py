@@ -11,19 +11,22 @@ import pandas as pd
 from sklearn.model_selection import ParameterGrid
 
 from dig_image_project.config import Config
-from dig_image_project.evaluation.evaluate import (
+from dig_image_project.data.dataset import load_features
+from dig_image_project.evaluation.evaluate import write_reports
+from dig_image_project.model.encoder import zero_shot
+from dig_image_project.model.probes import (
     HEAD_FILES,
-    prepare,
-    write_reports,
-    zero_shot,
+    fit_lightgbm,
+    fit_mlp,
+    grid_search,
+    save_lightgbm,
 )
-from dig_image_project.probes import fit_lightgbm, fit_mlp, grid_search, save_lightgbm
 
 
 def run(cfg: Config) -> pd.DataFrame:
     out = Path(cfg.output_dir)
     out.mkdir(parents=True, exist_ok=True)
-    countries, parts, X, y, model = prepare(cfg)
+    countries, parts, X, y, model = load_features(cfg)
     class_names = countries["country_code"].tolist()
     for name, part in parts.items():
         part.to_csv(out / f"split_{name}.csv", index=False)

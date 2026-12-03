@@ -18,49 +18,9 @@ from sklearn.metrics import (
 )
 
 from dig_image_project.config import Config
-from dig_image_project.data import load_metadata, split
-from dig_image_project.encoder import cached_image_features, load_clip, zero_shot_proba
-from dig_image_project.probes import load_head
-
-# Where train saves each trained head and evaluate loads it, inside <output_dir>.
-HEAD_FILES = {"mlp": "clip_vitl14_mlp_probe.pt", "lightgbm": "lightgbm_head.pkl"}
-
-
-def prepare(cfg: Config):
-    """Return (countries, splits, X, y, CLIP model): metadata, split and CLIP features per split."""
-    df = load_metadata(cfg.data_dir)
-    countries = df.drop_duplicates("label").sort_values("label")
-    if countries["label"].tolist() != list(range(len(countries))):
-        raise ValueError(
-            "metadata.csv labels must be 0..K-1 with one country per label"
-        )
-    parts = dict(zip(("train", "val", "test"), split(df)))
-    for name, part in parts.items():
-        if part.empty:
-            raise ValueError(
-                f"The {name} split is empty: raise num_images and run prepare-data again"
-            )
-        print(f"{name}: {len(part)} images")
-
-    model, processor = load_clip(cfg.clip_model)
-    features = cached_image_features(
-        model,
-        processor,
-        df,
-        cfg.cache_dir,
-        cfg.clip_model,
-        cfg.batch_size,
-        cfg.num_workers,
-    )
-    X = {name: features[part.index.to_numpy()] for name, part in parts.items()}
-    y = {name: part["label"].to_numpy() for name, part in parts.items()}
-    return countries, parts, X, y, model
-
-
-def zero_shot(cfg: Config, model, countries: pd.DataFrame, X: np.ndarray) -> np.ndarray:
-    names = countries["country_name"].tolist()
-    return zero_shot_proba(model, cfg.clip_model, X, names, cfg.zero_shot_templates)
-
+from dig_image_project.data.dataset import load_features
+from dig_image_project.model.encoder import zero_shot
+from dig_image_project.model.probes import HEAD_FILES, load_head
 
 def scores(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, float]:
     precision, recall, f1, _ = precision_recall_fscore_support(
@@ -125,7 +85,7 @@ def write_reports(
 def evaluate(cfg: Config) -> pd.DataFrame:
     """Score the saved heads (and zero-shot) on the test split, without retraining."""
     out = Path(cfg.output_dir)
-    countries, parts, X, y, model = prepare(cfg)
+    countries, parts, X, y, model = load_features(cfg)
     class_names = countries["country_code"].tolist()
     probas = {}
     for head in cfg.heads:

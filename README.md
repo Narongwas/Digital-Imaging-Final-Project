@@ -89,10 +89,10 @@ config.yaml                     settings
 src/dig_image_project/
   __init__.py                   predict code, kept for later (no script yet)
   config.py                     Config, loaded from config.yaml
-  osv5m.py                      OSV-5M sampling, split and download (prepare-data)
-  data.py                       metadata.csv and its split
-  encoder.py                    CLIP features (cached) and the zero-shot baseline
-  probes.py                     MLP probe, LightGBM, grid search
+  data/osv5m.py                 OSV-5M sampling, split and download (prepare-data)
+  data/dataset.py               metadata.csv, its split and CLIP features (train and evaluate)
+  model/encoder.py              CLIP features (cached) and the zero-shot baseline
+  model/probes.py               MLP probe, LightGBM, grid search, saved head files
   training/train.py             training pipeline (ends with an evaluation)
   evaluation/evaluate.py        evaluation of the saved heads on the test split
   scripts/run_prepare.py        `uv run prepare-data`

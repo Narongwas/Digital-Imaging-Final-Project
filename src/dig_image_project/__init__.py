@@ -23,8 +23,8 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     # torch and transformers load only after parsing, so --help stays fast.
-    from dig_image_project.encoder import image_features, load_clip
-    from dig_image_project.probes import load_head
+    from dig_image_project.model.encoder import image_features, load_clip
+    from dig_image_project.model.probes import load_head
 
     probe, class_names, encoder = load_head(args.probe)
     model, processor = load_clip(encoder)

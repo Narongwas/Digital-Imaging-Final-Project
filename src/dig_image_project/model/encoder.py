@@ -12,6 +12,8 @@ from torch.utils.data import DataLoader
 from tqdm.auto import tqdm
 from transformers import AutoTokenizer, CLIPImageProcessor, CLIPModel
 
+from dig_image_project.config import Config
+
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 
@@ -99,3 +101,8 @@ def zero_shot_proba(
     )
     logits = model.logit_scale.exp() * images @ torch.stack(classes).T
     return logits.softmax(-1).cpu().numpy()
+
+
+def zero_shot(cfg: Config, model, countries: pd.DataFrame, X: np.ndarray) -> np.ndarray:
+    names = countries["country_name"].tolist()
+    return zero_shot_proba(model, cfg.clip_model, X, names, cfg.zero_shot_templates)

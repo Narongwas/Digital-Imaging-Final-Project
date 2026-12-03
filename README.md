@@ -41,10 +41,14 @@ Samples `num_images` images (100,000 by default) from every country in OSV-5M an
   OSV-5M's zips; the metadata CSVs (~3 GB) are cached by Hugging Face. Images already on disk are
   skipped, so a rerun resumes, and a larger `num_images` keeps the earlier sample and adds to it.
 
-## Train and evaluate
+## Train
 
 ```bash
 uv run train --config config.yaml
+```
+OR
+```bash
+uv run train
 ```
 
 All settings are in [`config.yaml`](config.yaml). `heads` picks the classifier heads to run: any of
@@ -68,6 +72,10 @@ retraining:
 
 ```bash
 uv run evaluate --config config.yaml
+```
+OR
+```bash
+uv run evaluate
 ```
 
 It reads the split from `metadata.csv`, loads the heads in `heads` from `output_dir` and rewrites

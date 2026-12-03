@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 
 from dig_image_project.config import Config
-from dig_image_project.model.encoder import cached_image_features, load_clip
+from dig_image_project.model.encoder import DEVICE, cached_image_features, load_clip
 
 COLUMNS = {"file_name", "country_code", "country_name", "label", "sequence", "split"}
 
@@ -50,6 +50,7 @@ def load_features(cfg: Config):
             "metadata.csv labels must be 0..K-1 with one country per label"
         )
     parts = dict(zip(("train", "val", "test"), split(df)))
+    print("Device:", DEVICE)
     for name, part in parts.items():
         if part.empty:
             raise ValueError(

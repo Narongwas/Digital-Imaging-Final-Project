@@ -11,6 +11,7 @@ images are downloaded, by HTTP range requests into OSV-5M's zips. Images already
 skipped, so an interrupted run resumes and a larger num_images downloads only the new images.
 """
 
+import os
 import zipfile
 import zlib
 from concurrent.futures import ThreadPoolExecutor
@@ -152,7 +153,8 @@ def download(files: dict[str, Path], workers: int = 48) -> None:
                 raise ValueError(f"{info.filename} in {zip_path} did not download intact")
             dest = files[Path(info.filename).stem]
             dest.parent.mkdir(parents=True, exist_ok=True)
-            part = dest.with_suffix(".part")
+            # Per-process name: two runs on one data_dir must not share a half-written file.
+            part = dest.with_name(f"{dest.name}.{os.getpid()}.part")
             part.write_bytes(data)
             part.replace(dest)  # never a half-written .jpg, which a rerun would skip
             bar.update()

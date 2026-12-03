@@ -10,7 +10,7 @@ from Mapillary, ~220 countries). The method is the classification part of
    (pooled output of the vision tower).
 2. Three classifiers on those features: CLIP zero-shot (5 prompt templates), LightGBM and an MLP
    probe (32-candidate grid). Each grid picks the best validation accuracy.
-3. Test accuracy and weighted precision, recall and F1, a per-country report and a confusion
+3. Test top-1 and top-5 accuracy and weighted precision, recall and F1, a per-country report and a confusion
    matrix.
 
 ## Setup
@@ -58,7 +58,7 @@ one candidate. Outputs in `outputs/osv5m/`:
 | File | Content |
 | --- | --- |
 | `split_{train,val,test}.csv` | the split |
-| `results.csv` | test accuracy, precision, recall, F1 per head |
+| `results.csv` | test top-1 and top-5 accuracy, precision, recall, F1 per head |
 | `<head>_classification_report.txt`, `<head>_test_predictions.csv` | each head per country and per image |
 | `<head>_confusion_matrix.csv` | image counts, rows = true country, columns = predicted |
 | `lightgbm_grid_search.csv`, `mlp_grid_search.csv` | validation scores of every candidate |

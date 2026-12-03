@@ -1,7 +1,7 @@
 # Country classification on OpenStreetView-5M. Model settings follow the GeoSEAN paper run
 # (https://github.com/0xRafie/geosean, configs/default.yaml). Every key is required.
 
-seed: 66 # also picks the sampled images
+seed: 42 # also picks the sampled images
 data_dir: data/osv5m # metadata.csv + images/<COUNTRY_CODE>/, written by prepare-data
 output_dir: outputs/osv5m
 cache_dir: outputs/osv5m/feature_cache # CLIP features, reused across runs
@@ -14,14 +14,14 @@ num_workers: 2 # image-loading processes
 # Train and val come from OSV-5M's train.csv (val takes whole Mapillary sequences), test from
 # its test.csv. Change num_images, then run prepare-data again: a larger value keeps the
 # images already downloaded and adds new ones.
-num_images: 100000 # train + val + test
+num_images: 200000 # train + val + test
 train_size: 0.7
-val_size: 0.1 # test gets the rest
+val_size: 0.15 # test gets the rest
 
 # Classifier heads on the CLIP features, any of: zero_shot, lightgbm, mlp. Each listed head
 # is scored on the test split; lightgbm and mlp are also tuned by grid search and saved for
 # `predict` (<output_dir>/lightgbm_head.pkl, <output_dir>/clip_vitl14_mlp_probe.pt).
-heads: [zero_shot, lightgbm, mlp]
+heads: [zero_shot, mlp]
 
 zero_shot_templates:
   - A Street View photo in {country}.
@@ -32,11 +32,11 @@ zero_shot_templates:
 
 # Grid searches pick the best validation accuracy (4 decimals), ties by weighted F1.
 mlp_grid: # 32 candidates
-  hidden_dim: [192, 256]
+  hidden_dim: [256]
   num_layers: [1, 2]
-  dropout: [0.2, 0.4]
-  activation: [gelu, silu]
-  lr: [0.001, 0.0005] # learning rate; one value, e.g. [0.001], to fix it
+  dropout: [0.2]
+  activation: [silu]
+  lr: [0.0005] # learning rate; one value, e.g. [0.001], to fix it
 mlp_batch_size: 128
 mlp_max_epochs: 120 # epochs per candidate
 # Early stopping: stop after this many epochs without a better validation accuracy.
@@ -61,3 +61,5 @@ lightgbm_grid:
   learning_rate: [0.1]
   subsample: [0.9]
   colsample_bytree: [0.9]
+  # gpu: OpenCL, built into the PyPI lightgbm wheel; needs an OpenCL driver, else use [cpu].
+  device_type: [gpu]

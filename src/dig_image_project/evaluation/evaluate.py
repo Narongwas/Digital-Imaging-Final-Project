@@ -1,8 +1,8 @@
 """Evaluation: score the heads in `heads` on the test split.
 
 `evaluate` loads the heads that `train` saved in <output_dir>; `train` calls write_reports
-directly after fitting. Outputs in <output_dir>: results.csv (test accuracy and weighted
-precision/recall/F1 per head) and, per head, <head>_classification_report.txt,
+directly after fitting. Outputs in <output_dir>: results.csv (test top-1 and top-5 accuracy
+and weighted precision/recall/F1 per head) and, per head, <head>_classification_report.txt,
 <head>_confusion_matrix.csv and <head>_test_predictions.csv.
 """
 
@@ -15,6 +15,7 @@ from sklearn.metrics import (
     classification_report,
     confusion_matrix,
     precision_recall_fscore_support,
+    top_k_accuracy_score,
 )
 
 from dig_image_project.config import Config
@@ -22,12 +23,18 @@ from dig_image_project.data.dataset import load_features
 from dig_image_project.model.encoder import zero_shot
 from dig_image_project.model.probes import HEAD_FILES, load_head
 
-def scores(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, float]:
+def scores(y_true: np.ndarray, proba: np.ndarray) -> dict[str, float]:
+    """proba: probabilities, columns in label order 0..K-1."""
+    y_pred = proba.argmax(1)
     precision, recall, f1, _ = precision_recall_fscore_support(
         y_true, y_pred, average="weighted", zero_division=0
     )
     return {
-        "accuracy": accuracy_score(y_true, y_pred),
+        "top1_accuracy": accuracy_score(y_true, y_pred),
+        # labels: the test split may lack some countries, so name every column.
+        "top5_accuracy": top_k_accuracy_score(
+            y_true, proba, k=5, labels=np.arange(proba.shape[1])
+        ),
         "precision": precision,
         "recall": recall,
         "f1": f1,
@@ -49,7 +56,7 @@ def write_reports(
     rows = []
     for head, proba in probas.items():
         pred = proba.argmax(1)
-        rows.append({"head": head, **scores(y_test, pred)})
+        rows.append({"head": head, **scores(y_test, proba)})
         report = classification_report(
             y_test,
             pred,

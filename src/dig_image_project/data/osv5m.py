@@ -80,7 +80,8 @@ def val_sequences(df: pd.DataFrame, share: float, seed: int) -> set[str]:
     val = set()
     for _, country in df.groupby("country"):
         sizes = country["sequence"].value_counts()
-        budget = share * len(country)  # < len(country), so train keeps at least one sequence
+        # < len(country), so train keeps at least one sequence
+        budget = share * len(country)
         for seq in rng.permutation(sizes.index.to_numpy()):
             # A sequence that crosses a border stays in train, so no country loses train images.
             if one_country[seq] and sizes[seq] <= budget:
@@ -132,7 +133,7 @@ def download(files: dict[str, Path], workers: int = 48) -> None:
             head.raise_for_status()
         url = head.headers.get("location", url)
 
-        def fetch(info: zipfile.ZipInfo) -> None:
+        def fetch(info: zipfile.ZipInfo, url=url, zip_path=zip_path) -> None:
             # Local header (30 B) + name + extra field (assumed < 1 KiB) + data, in one request.
             start = info.header_offset
             end = start + 30 + len(info.filename) + 1024 + info.compress_size
@@ -147,10 +148,16 @@ def download(files: dict[str, Path], workers: int = 48) -> None:
                 except Exception:
                     if attempt == 2:
                         raise
-            skip = 30 + int.from_bytes(raw[26:28], "little") + int.from_bytes(raw[28:30], "little")
+            skip = (
+                30
+                + int.from_bytes(raw[26:28], "little")
+                + int.from_bytes(raw[28:30], "little")
+            )
             data = raw[skip : skip + info.compress_size]
             if zlib.crc32(data) != info.CRC:  # also catches a compressed member
-                raise ValueError(f"{info.filename} in {zip_path} did not download intact")
+                raise ValueError(
+                    f"{info.filename} in {zip_path} did not download intact"
+                )
             dest = files[Path(info.filename).stem]
             dest.parent.mkdir(parents=True, exist_ok=True)
             # Per-process name: two runs on one data_dir must not share a half-written file.
@@ -190,7 +197,9 @@ def prepare(cfg: Config) -> pd.DataFrame:
     df["file_name"] = "images/" + df["country_code"] + "/" + df["id"] + ".jpg"
 
     todo = {
-        i: root / f for i, f in zip(df["id"], df["file_name"]) if not (root / f).exists()
+        i: root / f
+        for i, f in zip(df["id"], df["file_name"])
+        if not (root / f).exists()
     }
     print(f"{len(df)} images from {len(codes)} countries, {len(todo)} to download")
     if todo:

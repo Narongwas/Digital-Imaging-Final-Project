@@ -23,6 +23,7 @@ from dig_image_project.data.dataset import load_features
 from dig_image_project.model.encoder import zero_shot
 from dig_image_project.model.probes import HEAD_FILES, load_head
 
+
 def scores(y_true: np.ndarray, proba: np.ndarray) -> dict[str, float]:
     """proba: probabilities, columns in label order 0..K-1."""
     y_pred = proba.argmax(1)

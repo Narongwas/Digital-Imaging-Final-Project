@@ -90,6 +90,14 @@ If a config cannot be loaded (missing file, bad YAML, missing or unknown keys, u
 uv run python tests/test_data.py
 ```
 
+## Formatting
+
+CI runs `ruff check` and `ruff format --check`. Fix what ruff can before pushing:
+
+```bash
+uvx ruff check --fix && uvx ruff format
+```
+
 ## Layout
 
 ```

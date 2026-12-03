@@ -1,23 +1,17 @@
 # dig-image-project
 
-Country-level image geolocation for the 11 ASEAN countries (BN, ID, KH, LA, MM, MY, PH, SG, TH,
-TL, VN). This is the classification part of
-[GeoSEAN: Explainable Country-Level Image Geolocation for ASEAN Regions](https://arxiv.org/abs/2607.12284),
-adapted from [0xRafie/geosean](https://github.com/0xRafie/geosean):
+Country-level image geolocation worldwide, on a sample of
+[OpenStreetView-5M](https://huggingface.co/datasets/osv5m/osv5m) (OSV-5M, street-level images
+from Mapillary, ~220 countries). The method is the classification part of
+[GeoSEAN](https://arxiv.org/abs/2607.12284), adapted from
+[0xRafie/geosean](https://github.com/0xRafie/geosean):
 
 1. A frozen CLIP ViT-L/14 (`openai/clip-vit-large-patch14`) turns each image into a 1024-d feature
    (pooled output of the vision tower).
-2. Three classifiers on those features: CLIP zero-shot (5 prompt templates), LightGBM (8-candidate
-   grid) and an MLP probe (32-candidate grid). Each grid picks the best validation accuracy.
-3. Test accuracy and weighted precision, recall and F1, plus a confusion matrix for the MLP.
-
-Paper results on the 972 test images:
-
-| Classifier | Accuracy | Precision | Recall | F1 |
-| --- | --- | --- | --- | --- |
-| CLIP zero-shot | 62.45 | 65.69 | 62.45 | 61.27 |
-| LightGBM | 82.82 | 83.18 | 82.82 | 82.83 |
-| MLP | 85.91 | 86.14 | 85.91 | 85.91 |
+2. Three classifiers on those features: CLIP zero-shot (5 prompt templates), LightGBM and an MLP
+   probe (32-candidate grid). Each grid picks the best validation accuracy.
+3. Test accuracy and weighted precision, recall and F1, a per-country report and a confusion
+   matrix.
 
 ## Setup
 
@@ -29,50 +23,63 @@ A CUDA GPU is used when available. CLIP weights (~1.7 GB) download from Hugging 
 
 ## Data
 
-Both copies have `metadata.csv` (`file_name`, `country_code`, `country_name`, `label`) and
-`images/<COUNTRY_CODE>/`.
+```bash
+uv run prepare-data --config config.yaml
+```
 
-- **Kaggle copy, reproduces the paper split** (`split_strategy: source_sequence_aware`, 3,392 / 486 /
-  972 images). Its file names keep the source and sequence number (`images/TH/TH_geoguessr_0060.jpg`),
-  which the split uses so that neighbouring frames never land in different splits. Needs a Kaggle
-  API token:
-  ```bash
-  kaggle datasets download danzarchive/asean-geolocation -p data/asean-geolocation --unzip
-  ```
-- **Hugging Face copy**, same images with neutral names. Set `data_dir: data/geosean-hf` and
-  `split_strategy: stratified` in `config.yaml`:
-  ```bash
-  uv run hf download 0xRafie/geosean --repo-type dataset --local-dir data/geosean-hf
-  ```
+Samples `num_images` images (100,000 by default) from every country in OSV-5M and writes
+`data/osv5m/metadata.csv` (`file_name`, `country_code`, `country_name`, `label`, `sequence`,
+`split`) and `data/osv5m/images/<COUNTRY_CODE>/<id>.jpg`:
+
+- **Split** 70/10/20 (`train_size`, `val_size`). Train and val come from OSV-5M's `train.csv`,
+  test from its `test.csv`; the two share no Mapillary sequence. Val takes whole sequences, so
+  neighbouring frames never land in both train and val.
+- **Per country**, each part takes up to the same number of images, at random: small countries
+  keep all theirs, large ones are cut to that cap (at 100,000: 455 for train+val, 116 for test).
+  Countries found only in `test.csv` (KY, TO, TV) are left out.
+- **Download**: only the sampled images (~50 KB each, ~5 GB for 100,000), read straight out of
+  OSV-5M's zips; the metadata CSVs (~3 GB) are cached by Hugging Face. Images already on disk are
+  skipped, so a rerun resumes, and a larger `num_images` keeps the earlier sample and adds to it.
 
 ## Train and evaluate
 
 ```bash
-uv run dig-image-project train --config config.yaml
+uv run train --config config.yaml
 ```
 
-All settings are in [`config.yaml`](config.yaml) (values of the paper run). Outputs in `outputs/`:
+All settings are in [`config.yaml`](config.yaml). `heads` picks the classifier heads to run: any of
+`zero_shot`, `lightgbm`, `mlp`. LightGBM grows one tree per class per round, so its grid is cut to
+one candidate. Outputs in `outputs/osv5m/`:
 
 | File | Content |
 | --- | --- |
 | `split_{train,val,test}.csv` | the split |
+| `results.csv` | test accuracy, precision, recall, F1 per head |
+| `<head>_classification_report.txt`, `<head>_test_predictions.csv` | each head per country and per image |
+| `<head>_confusion_matrix.csv` | image counts, rows = true country, columns = predicted |
 | `lightgbm_grid_search.csv`, `mlp_grid_search.csv` | validation scores of every candidate |
-| `results.csv` | test accuracy, precision, recall, F1 per classifier |
-| `classification_report.txt`, `confusion_matrix.png`, `test_predictions.csv` | MLP per country and per image |
-| `clip_vitl14_mlp_probe.pt` | the MLP probe, in the format of GeoSEAN's released probe |
-| `feature_cache/` | CLIP features, reused by later runs |
+| `clip_vitl14_mlp_probe.pt`, `lightgbm_head.pkl` | the trained heads |
+| `feature_cache/` | CLIP features, reused by later runs (recomputed when the sample changes) |
 
-## Predict
+## Evaluate
+
+`train` already evaluates once it has fit the heads. To score the saved heads again without
+retraining:
 
 ```bash
-uv run dig-image-project predict photo1.jpg photo2.jpg --top-k 3
+uv run evaluate --config config.yaml
 ```
 
-`--probe` defaults to `outputs/clip_vitl14_mlp_probe.pt`. The paper's released probe works too:
+It reads the split from `metadata.csv`, loads the heads in `heads` from `output_dir` and rewrites
+`results.csv` and the per-head report, confusion matrix and predictions.
+
+If a config cannot be loaded (missing file, bad YAML, missing or unknown keys, unknown heads),
+`prepare-data`, `train` and `evaluate` log the reason and exit with code 1.
+
+## Tests
 
 ```bash
-uv run hf download 0xRafie/geosean --local-dir data/weights
-uv run dig-image-project predict photo.jpg --probe data/weights/clip_vitl14_mlp_probe.pt
+uv run python tests/test_data.py
 ```
 
 ## Layout
@@ -80,21 +87,23 @@ uv run dig-image-project predict photo.jpg --probe data/weights/clip_vitl14_mlp_
 ```
 config.yaml                     settings
 src/dig_image_project/
-  __init__.py                   CLI: train, predict
+  __init__.py                   predict code, kept for later (no script yet)
   config.py                     Config, loaded from config.yaml
-  data.py                       metadata.csv and the 70/10/20 split
+  osv5m.py                      OSV-5M sampling, split and download (prepare-data)
+  data.py                       metadata.csv and its split
   encoder.py                    CLIP features (cached) and the zero-shot baseline
   probes.py                     MLP probe, LightGBM, grid search
-  train.py                      the training and evaluation pipeline
-tests/                          uv run pytest
+  training/train.py             training pipeline (ends with an evaluation)
+  evaluation/evaluate.py        evaluation of the saved heads on the test split
+  scripts/run_prepare.py        `uv run prepare-data`
+  scripts/run_train.py          `uv run train`
+  scripts/run_eval.py           `uv run evaluate`
+tests/test_data.py              sampling and val split checks
 ```
-
-Not included from the paper: the explainability part (attention rollout, YOLO26 object detection,
-EBPG overlap metrics).
 
 ## Credits
 
-Method, settings and split from GeoSEAN by Muhamad Syukron, Danish Rafie Ekaputra and Tintrim Dwi
+Method and model settings from GeoSEAN by Muhamad Syukron, Danish Rafie Ekaputra and Tintrim Dwi
 Ary Widhianingsih ([code](https://github.com/0xRafie/geosean), MIT License, Copyright (c) 2026
-GeoSEAN authors). `tests/fixtures/paper_test_files.txt` comes from that repository. The dataset
-and released probe have their own terms; see their Hugging Face cards.
+GeoSEAN authors). Data from OpenStreetView-5M by Astruc et al. (CVPR 2024), CC BY-SA 4.0; images
+from Mapillary.

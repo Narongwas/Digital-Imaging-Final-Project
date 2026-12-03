@@ -1,5 +1,6 @@
 """Classifiers on frozen CLIP features: the MLP probe and LightGBM, each tuned by grid search."""
 
+import pickle
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -93,10 +94,16 @@ class MLPClassifier:
         )
 
 
+def _from_spec(module, spec: dict, *args, **kwargs):
+    """module.<spec["name"]>(*args, **kwargs, **other spec keys), e.g. torch.optim.AdamW."""
+    spec = dict(spec)
+    return getattr(module, spec.pop("name"))(*args, **kwargs, **spec)
+
+
 def fit_mlp(
     cfg: Config, params: dict, X_train, y_train, X_val, y_val, num_classes: int
 ) -> MLPClassifier:
-    """AdamW + cross-entropy; keeps the epoch with the best validation accuracy, stops after `mlp_patience` without one."""
+    """Cross-entropy with `mlp_optimizer` and `mlp_scheduler`; keeps the epoch with the best validation accuracy, stops after `mlp_patience` without one."""
     torch.manual_seed(cfg.seed)
     kwargs = {k: v for k, v in params.items() if k != "lr"}
     mean = X_train.mean(0, keepdims=True)
@@ -106,8 +113,13 @@ def fit_mlp(
     )
     x = torch.as_tensor((X_train - mean) / std, dtype=torch.float32, device=DEVICE)
     y = torch.tensor(y_train, device=DEVICE)
-    optimizer = torch.optim.AdamW(
-        clf.model.parameters(), lr=params["lr"], weight_decay=cfg.mlp_weight_decay
+    optimizer = _from_spec(
+        torch.optim, cfg.mlp_optimizer, clf.model.parameters(), lr=params["lr"]
+    )
+    scheduler = (
+        _from_spec(torch.optim.lr_scheduler, cfg.mlp_scheduler, optimizer)
+        if cfg.mlp_scheduler
+        else None
     )
     best_acc, best_state, bad_epochs = -1.0, None, 0
     for _ in range(cfg.mlp_max_epochs):
@@ -118,6 +130,10 @@ def fit_mlp(
             loss.backward()
             optimizer.step()
         acc = accuracy_score(y_val, clf.predict(X_val))
+        if isinstance(scheduler, torch.optim.lr_scheduler.ReduceLROnPlateau):
+            scheduler.step(acc)
+        elif scheduler:
+            scheduler.step()
         if acc > best_acc:
             best_acc, best_state, bad_epochs = (
                 acc,
@@ -126,7 +142,7 @@ def fit_mlp(
             )
         else:
             bad_epochs += 1
-            if bad_epochs >= cfg.mlp_patience:
+            if cfg.mlp_patience is not None and bad_epochs >= cfg.mlp_patience:
                 break
     clf.model.load_state_dict(best_state)
     return clf
@@ -137,6 +153,22 @@ def fit_lightgbm(cfg: Config, params: dict, X_train, y_train) -> LGBMClassifier:
         objective="multiclass", random_state=cfg.seed, n_jobs=-1, verbosity=-1, **params
     )
     return clf.fit(X_train, y_train)
+
+
+def save_lightgbm(clf: LGBMClassifier, path: Path, class_names, encoder: str) -> None:
+    with open(path, "wb") as f:
+        pickle.dump(
+            {"model": clf, "class_names": list(class_names), "encoder": encoder}, f
+        )
+
+
+def load_head(path: str):
+    """Return (head with predict_proba, class_names, encoder name) from a .pt MLP probe or a LightGBM .pkl."""
+    if str(path).endswith(".pt"):
+        return MLPClassifier.load(path)
+    with open(path, "rb") as f:
+        saved = pickle.load(f)  # pickle can run code: load only .pkl files you made
+    return saved["model"], saved["class_names"], saved["encoder"]
 
 
 def grid_search(

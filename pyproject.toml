@@ -10,10 +10,10 @@ requires-python = ">=3.14"
 dependencies = [
     "huggingface-hub>=2.5.0",
     "lightgbm>=4.7.0",
-    "matplotlib>=3.11.2",
     "numpy>=2.5.5",
     "pandas>=3.1.2",
     "pillow>=13.0.0",
+    "pycountry>=26.2.16",
     "pyyaml>=6.0.4",
     "scikit-learn>=1.9.1",
     "torch>=2.15.0",
@@ -23,13 +23,10 @@ dependencies = [
 ]
 
 [project.scripts]
-dig-image-project = "dig_image_project:main"
+prepare-data = "dig_image_project.scripts.run_prepare:main"
+train = "dig_image_project.scripts.run_train:main"
+evaluate = "dig_image_project.scripts.run_eval:main"
 
 [build-system]
 requires = ["uv_build>=0.13.8,<0.14.0"]
 build-backend = "uv_build"
-
-[dependency-groups]
-dev = [
-    "pytest>=9.2.0",
-]

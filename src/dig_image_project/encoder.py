@@ -73,14 +73,14 @@ def cached_image_features(
 
 
 @torch.no_grad()
-def zero_shot_predict(
+def zero_shot_proba(
     model: CLIPModel,
     clip_name: str,
     features: np.ndarray,
     country_names: list[str],
     templates: list[str],
 ) -> np.ndarray:
-    """Label of the closest country prompt (mean of the templates) for each pooled image feature."""
+    """Country probabilities from each pooled image feature's similarity to the country prompts (mean of the templates)."""
     tokenizer = AutoTokenizer.from_pretrained(clip_name)
     classes = []
     for country in country_names:
@@ -97,4 +97,5 @@ def zero_shot_predict(
     images = F.normalize(
         model.visual_projection(torch.as_tensor(features, device=DEVICE)), dim=-1
     )
-    return (images @ torch.stack(classes).T).argmax(1).cpu().numpy()
+    logits = model.logit_scale.exp() * images @ torch.stack(classes).T
+    return logits.softmax(-1).cpu().numpy()

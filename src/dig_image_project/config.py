@@ -14,19 +14,26 @@ class Config:
     clip_model: str
     batch_size: int
     num_workers: int
-    split_strategy: str
+    num_images: int
     train_size: float
     val_size: float
-    sequence_group_size: int
+    heads: list[str]
     zero_shot_templates: list[str]
     mlp_grid: dict[str, list]
     mlp_batch_size: int
-    mlp_weight_decay: float
+    mlp_optimizer: dict
+    mlp_scheduler: dict | None
     mlp_max_epochs: int
-    mlp_patience: int
+    mlp_patience: int | None
     lightgbm_grid: dict[str, list]
+
+
+HEADS = ("zero_shot", "lightgbm", "mlp")
 
 
 def load_config(path: str) -> Config:
     with open(path) as f:
-        return Config(**yaml.safe_load(f))
+        cfg = Config(**yaml.safe_load(f))
+    if not cfg.heads or set(cfg.heads) - set(HEADS):
+        raise ValueError(f"heads must be a non-empty list of {HEADS}, got {cfg.heads}")
+    return cfg

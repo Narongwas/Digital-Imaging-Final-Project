@@ -6,7 +6,7 @@ data_dir: data/osv5m # metadata.csv + images/<COUNTRY_CODE>/, written by prepare
 output_dir: outputs/osv5m
 cache_dir: outputs/osv5m/feature_cache # CLIP features, reused across runs
 
-clip_model: openai/clip-vit-large-patch14 # frozen encoder
+clip_model: "geolocal/StreetCLIP" # frozen encoder
 batch_size: 32 # images per CLIP forward pass
 num_workers: 2 # image-loading processes
 
@@ -31,7 +31,7 @@ zero_shot_templates:
   - a photo taken in {country}
 
 # Grid searches pick the best validation accuracy (4 decimals), ties by weighted F1.
-mlp_grid: # 32 candidates
+mlp_grid: # 6 candidates (paper: 32)
   hidden_dim: [256, 512]
   num_layers: [1, 2, 3]
   dropout: [0.2]

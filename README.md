@@ -6,10 +6,12 @@ from Mapillary, ~220 countries). The method is the classification part of
 [GeoSEAN](https://arxiv.org/abs/2607.12284), adapted from
 [0xRafie/geosean](https://github.com/0xRafie/geosean):
 
-1. A frozen CLIP ViT-L/14 (`openai/clip-vit-large-patch14`) turns each image into a 1024-d feature
-   (pooled output of the vision tower).
+1. A frozen CLIP encoder turns each image into a 1024-d feature (pooled output of the vision
+   tower). The default is [StreetCLIP](https://huggingface.co/geolocal/StreetCLIP)
+   (`geolocal/StreetCLIP`): CLIP ViT-L/14 at 336 px, further trained on street-level images for
+   geolocation. GeoSEAN's `openai/clip-vit-large-patch14` (224 px) also works: set `clip_model`.
 2. Three classifiers on those features: CLIP zero-shot (5 prompt templates), LightGBM and an MLP
-   probe (32-candidate grid). Each grid picks the best validation accuracy.
+   probe. LightGBM and the MLP are tuned by grid search; each picks the best validation accuracy.
 3. Test top-1 and top-5 accuracy and weighted precision, recall and F1, a per-country report and a confusion
    matrix.
 
@@ -27,17 +29,17 @@ A CUDA GPU is used when available. CLIP weights (~1.7 GB) download from Hugging 
 uv run prepare-data --config config.yaml
 ```
 
-Samples `num_images` images (100,000 by default) from every country in OSV-5M and writes
+Samples `num_images` images (300,000 in `config.yaml`) from every country in OSV-5M and writes
 `data/osv5m/metadata.csv` (`file_name`, `country_code`, `country_name`, `label`, `sequence`,
 `split`) and `data/osv5m/images/<COUNTRY_CODE>/<id>.jpg`:
 
-- **Split** 70/10/20 (`train_size`, `val_size`). Train and val come from OSV-5M's `train.csv`,
+- **Split** 70/15/15 (`train_size`, `val_size`). Train and val come from OSV-5M's `train.csv`,
   test from its `test.csv`; the two share no Mapillary sequence. Val takes whole sequences, so
   neighbouring frames never land in both train and val.
 - **Per country**, each part takes up to the same number of images, at random: small countries
-  keep all theirs, large ones are cut to that cap (at 100,000: 455 for train+val, 116 for test).
+  keep all theirs, large ones are cut to that cap (at 300,000: 1,718 for train+val, 337 for test; 222 countries).
   Countries found only in `test.csv` (KY, TO, TV) are left out.
-- **Download**: only the sampled images (~50 KB each, ~5 GB for 100,000), read straight out of
+- **Download**: only the sampled images (~50 KB each, ~15 GB for 300,000), read straight out of
   OSV-5M's zips; the metadata CSVs (~3 GB) are cached by Hugging Face. Images already on disk are
   skipped, so a rerun resumes, and a larger `num_images` keeps the earlier sample and adds to it.
 
@@ -52,8 +54,19 @@ uv run train
 ```
 
 All settings are in [`config.yaml`](config.yaml). `heads` picks the classifier heads to run: any of
-`zero_shot`, `lightgbm`, `mlp`. LightGBM grows one tree per class per round, so its grid is cut to
-one candidate. Outputs in `outputs/osv5m/`:
+`zero_shot`, `lightgbm`, `mlp` (`[zero_shot, mlp]` in `config.yaml`).
+
+- **MLP**: 6 candidates (`hidden_dim` 256/512 × 1–3 layers), AdamW, up to 120 epochs.
+  `ReduceLROnPlateau` lowers the learning rate when validation loss stalls; early stopping ends a
+  candidate after 50 epochs without a better validation accuracy, keeping its best epoch.
+  `mlp_optimizer` and `mlp_scheduler` take any class in `torch.optim` and
+  `torch.optim.lr_scheduler`.
+- **LightGBM** grows one tree per class per round, so its grid is cut to one candidate. It runs on
+  the GPU through OpenCL; set `device_type: [cpu]` without an OpenCL driver.
+- **Changing `clip_model`** computes new features (cached per encoder) and needs a new `train`:
+  `evaluate` refuses heads saved with another encoder.
+
+Outputs in `outputs/osv5m/`:
 
 | File | Content |
 | --- | --- |
@@ -62,8 +75,8 @@ one candidate. Outputs in `outputs/osv5m/`:
 | `<head>_classification_report.txt`, `<head>_test_predictions.csv` | each head per country and per image |
 | `<head>_confusion_matrix.csv` | image counts, rows = true country, columns = predicted |
 | `lightgbm_grid_search.csv`, `mlp_grid_search.csv` | validation scores of every candidate |
-| `clip_vitl14_mlp_probe.pt`, `lightgbm_head.pkl` | the trained heads |
-| `feature_cache/` | CLIP features, reused by later runs (recomputed when the sample changes) |
+| `clip_vitl14_mlp_probe.pt`, `lightgbm_head.pkl` | the trained heads (file name kept from GeoSEAN, whatever the encoder) |
+| `feature_cache/geolocal__StreetCLIP.npz` | CLIP features, one file per encoder (`/` in `clip_model` becomes `__`), reused by later runs (recomputed when the sample changes) |
 
 ## Evaluate
 
@@ -121,5 +134,6 @@ tests/test_data.py              sampling and val split checks
 
 Method and model settings from GeoSEAN by Muhamad Syukron, Danish Rafie Ekaputra and Tintrim Dwi
 Ary Widhianingsih ([code](https://github.com/0xRafie/geosean), MIT License, Copyright (c) 2026
-GeoSEAN authors). Data from OpenStreetView-5M by Astruc et al. (CVPR 2024), CC BY-SA 4.0; images
+GeoSEAN authors). Default encoder StreetCLIP by Haas, Alberti and Skreta
+([arXiv:2302.00275](https://arxiv.org/abs/2302.00275)), CC BY-NC 4.0 (non-commercial). Data from OpenStreetView-5M by Astruc et al. (CVPR 2024), CC BY-SA 4.0; images
 from Mapillary.

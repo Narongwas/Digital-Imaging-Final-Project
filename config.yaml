@@ -32,27 +32,26 @@ zero_shot_templates:
 
 # Grid searches pick the best validation accuracy (4 decimals), ties by weighted F1.
 mlp_grid: # 32 candidates
-  hidden_dim: [256]
+  hidden_dim: [256, 512]
   num_layers: [1, 2]
-  dropout: [0.2]
+  dropout: [0.1, 0.2]
   activation: [silu]
   lr: [0.0005] # learning rate; one value, e.g. [0.001], to fix it
 mlp_batch_size: 128
 mlp_max_epochs: 120 # epochs per candidate
-# Early stopping: stop after this many epochs without a better validation accuracy.
+# Early stopping: stop after this many epochs without a better validation accuracy (the lr scheduler still follows validation loss).
 # null = always train mlp_max_epochs. Either way the best validation epoch is kept.
-mlp_patience: 12
+mlp_patience: 50
 # Any class in torch.optim; the other keys are its arguments (lr comes from mlp_grid).
 mlp_optimizer:
   name: AdamW # e.g. Adam, SGD (add momentum: 0.9), RMSprop
   weight_decay: 0.0001
 # Any class in torch.optim.lr_scheduler, stepped once per epoch; null = constant lr.
-# ReduceLROnPlateau is stepped with validation accuracy, so give it mode: max.
-mlp_scheduler: 
+# ReduceLROnPlateau is stepped with validation loss, so give it mode: min (its default).
+mlp_scheduler:
   name: ReduceLROnPlateau
-  mode: max # stepped with val accuracy: higher is better
-  # T_max: 120 # = mlp_max_epochs
-  # eta_min: 0.00001
+  mode: min # stepped with val loss: lower is better
+  patience: 3 # must be well below mlp_patience, or early stopping fires before lr drops
 
 # One candidate: LightGBM grows a tree per class per round, slow with ~220 countries.
 # Paper grid (8 candidates): n_estimators [200, 400], num_leaves [31, 63], learning_rate [0.03, 0.1].

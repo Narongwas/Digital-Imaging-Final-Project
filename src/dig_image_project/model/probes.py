@@ -8,7 +8,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
-import torch.nn.functional as F
 from lightgbm import LGBMClassifier
 from sklearn.metrics import accuracy_score, f1_score
 from torch import nn
@@ -18,6 +17,8 @@ from dig_image_project.model.encoder import DEVICE
 
 # Where train saves each trained head and evaluate loads it, inside <output_dir>.
 HEAD_FILES = {"mlp": "clip_vitl14_mlp_probe.pt", "lightgbm": "lightgbm_head.pkl"}
+
+cross_entropy = nn.CrossEntropyLoss(reduction="mean")
 
 
 class MLPProbe(nn.Module):
@@ -106,7 +107,7 @@ def _from_spec(module, spec: dict, *args, **kwargs):
 def fit_mlp(
     cfg: Config, params: dict, X_train, y_train, X_val, y_val, num_classes: int
 ) -> MLPClassifier:
-    """Cross-entropy with `mlp_optimizer` and `mlp_scheduler`; keeps the epoch with the best validation accuracy, stops after `mlp_patience` without one."""
+    """Cross-entropy with `mlp_optimizer` and `mlp_scheduler`; steps ReduceLROnPlateau with validation loss; keeps the epoch with the best validation accuracy, stops after `mlp_patience` without one."""
     torch.manual_seed(cfg.seed)
     kwargs = {k: v for k, v in params.items() if k != "lr"}
     mean = X_train.mean(0, keepdims=True)
@@ -116,6 +117,8 @@ def fit_mlp(
     )
     x = torch.as_tensor((X_train - mean) / std, dtype=torch.float32, device=DEVICE)
     y = torch.tensor(y_train, device=DEVICE)
+    x_val = torch.as_tensor((X_val - mean) / std, dtype=torch.float32, device=DEVICE)
+    y_val = torch.tensor(y_val, device=DEVICE)
     optimizer = _from_spec(
         torch.optim, cfg.mlp_optimizer, clf.model.parameters(), lr=params["lr"]
     )
@@ -125,21 +128,33 @@ def fit_mlp(
         else None
     )
     best_acc, best_state, bad_epochs = -1.0, None, 0
-    for _ in range(cfg.mlp_max_epochs):
+    for epoch in range(1, cfg.mlp_max_epochs + 1):
         clf.model.train()
+        train_loss = 0.0
         for idx in torch.randperm(len(x)).split(cfg.mlp_batch_size):
-            loss = F.cross_entropy(clf.model(x[idx]), y[idx])
+            loss = cross_entropy(clf.model(x[idx]), y[idx])
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
-        acc = accuracy_score(y_val, clf.predict(X_val))
+            train_loss += loss.detach() * len(idx)  # stays on GPU: no sync per batch
+        clf.model.eval()
+        with torch.no_grad():
+            logits = clf.model(x_val)
+            val_loss = cross_entropy(logits, y_val).item()
+            val_acc = (logits.argmax(1) == y_val).float().mean().item()
+        print(
+            f"  epoch {epoch:3d}  train_loss {train_loss.item() / len(x):.4f}"
+            f"  val_loss {val_loss:.4f}  val_acc {val_acc:.4f}"
+            f"  lr {optimizer.param_groups[0]['lr']:.1e}"
+            + ("  *best" if val_acc > best_acc else "")
+        )
         if isinstance(scheduler, torch.optim.lr_scheduler.ReduceLROnPlateau):
-            scheduler.step(acc)
+            scheduler.step(val_loss)
         elif scheduler:
             scheduler.step()
-        if acc > best_acc:
+        if val_acc > best_acc:
             best_acc, best_state, bad_epochs = (
-                acc,
+                val_acc,
                 {k: v.clone() for k, v in clf.model.state_dict().items()},
                 0,
             )

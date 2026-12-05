@@ -26,6 +26,7 @@ class Config:
     mlp_scheduler: dict | None
     mlp_max_epochs: int
     mlp_patience: int | None
+    mlp_logit_adjust_tau: float
     lightgbm_grid: dict[str, list]
 
 

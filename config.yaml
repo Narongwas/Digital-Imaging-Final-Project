@@ -33,7 +33,8 @@ zero_shot_templates:
   - a road scene in {country}
   - a photo taken in {country}
 
-# Grid searches pick the best validation accuracy (4 decimals), ties by weighted F1.
+# Grid searches pick the best validation balanced accuracy (mean recall per country, 4 decimals),
+# ties by macro F1.
 mlp_grid: # 6 candidates (paper: 32)
   hidden_dim: [512]
   num_layers: [2]
@@ -42,9 +43,13 @@ mlp_grid: # 6 candidates (paper: 32)
   lr: [0.0005] # learning rate; one value, e.g. [0.001], to fix it
 mlp_batch_size: 128
 mlp_max_epochs: 120 # epochs per candidate
-# Early stopping: stop after this many epochs without a better validation accuracy (the lr scheduler still follows validation loss).
+# Early stopping: stop after this many epochs without a better validation balanced accuracy (the lr scheduler still follows validation loss).
 # null = always train mlp_max_epochs. Either way the best validation epoch is kept.
-mlp_patience: 50
+mlp_patience: 30
+# Logit-adjusted loss (Menon et al., arXiv 2007.07314): the MLP trains on logits + tau * log(prior),
+# prior = each country's share of train, and predicts with the plain logits, which lifts rare
+# countries (balanced accuracy). 0 = plain cross-entropy; the paper's default is 1.
+mlp_logit_adjust_tau: 1.0
 # Any class in torch.optim; the other keys are its arguments (lr comes from mlp_grid).
 mlp_optimizer:
   name: AdamW # e.g. Adam, SGD (add momentum: 0.9), RMSprop

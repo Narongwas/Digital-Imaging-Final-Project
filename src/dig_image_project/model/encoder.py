@@ -38,13 +38,15 @@ def image_features(
         num_workers=num_workers,
         collate_fn=partial(_load_batch, processor),
     )
-    batches = [
-        model.vision_model(pixel_values=x.to(DEVICE))
-        .pooler_output.float()
-        .cpu()
-        .numpy()
-        for x in tqdm(loader, desc="CLIP features")
-    ]
+    # fp16 runs on the tensor cores, several times faster than fp32; CLIP itself was trained in fp16.
+    with torch.autocast(DEVICE, dtype=torch.float16, enabled=DEVICE == "cuda"):
+        batches = [
+            model.vision_model(pixel_values=x.to(DEVICE))
+            .pooler_output.float()
+            .cpu()
+            .numpy()
+            for x in tqdm(loader, desc="CLIP features")
+        ]
     return np.concatenate(batches)
 
 

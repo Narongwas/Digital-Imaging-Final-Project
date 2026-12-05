@@ -2,7 +2,7 @@
 
 `evaluate` loads the heads that `train` saved in <output_dir>; `train` calls write_reports
 directly after fitting. Outputs in <output_dir>: results.csv (test top-1 and top-5 accuracy
-and weighted precision/recall/F1 per head) and, per head, <head>_classification_report.txt,
+weighted precision/recall/F1, balanced accuracy and macro F1 per head) and, per head, <head>_classification_report.txt,
 <head>_confusion_matrix.csv and <head>_test_predictions.csv.
 """
 
@@ -21,7 +21,7 @@ from sklearn.metrics import (
 from dig_image_project.config import Config
 from dig_image_project.data.dataset import load_features
 from dig_image_project.model.encoder import zero_shot
-from dig_image_project.model.probes import HEAD_FILES, load_head
+from dig_image_project.model.probes import HEAD_FILES, load_head, macro_scores
 
 
 def scores(y_true: np.ndarray, proba: np.ndarray) -> dict[str, float]:
@@ -39,6 +39,7 @@ def scores(y_true: np.ndarray, proba: np.ndarray) -> dict[str, float]:
         "precision": precision,
         "recall": recall,
         "f1": f1,
+        **macro_scores(y_true, y_pred),
     }
 
 

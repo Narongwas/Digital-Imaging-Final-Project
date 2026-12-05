@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import torch
 from lightgbm import LGBMClassifier
-from sklearn.metrics import accuracy_score, f1_score
+from sklearn.metrics import accuracy_score, f1_score, recall_score
 from torch import nn
 
 from dig_image_project.config import Config
@@ -104,10 +104,35 @@ def _from_spec(module, spec: dict, *args, **kwargs):
     return getattr(module, spec.pop("name"))(*args, **kwargs, **spec)
 
 
+def macro_scores(y_true, y_pred) -> dict[str, float]:
+    """Balanced accuracy (mean recall per country) and macro F1, over the countries in y_true
+    only: a split may lack some, and those would otherwise count as 0."""
+    present = np.unique(y_true)
+    return {
+        "balanced_accuracy": recall_score(
+            y_true, y_pred, labels=present, average="macro", zero_division=0
+        ),
+        "macro_f1": f1_score(
+            y_true, y_pred, labels=present, average="macro", zero_division=0
+        ),
+    }
+
+
+def logit_adjustment(y_train, num_classes: int, tau: float) -> torch.Tensor:
+    """tau * log(prior) per class, prior = its share of y_train. Added to the logits in the
+    training loss only (Menon et al., "Long-tail learning via logit adjustment", arXiv
+    2007.07314), it favours rare classes at prediction time. tau = 0 is plain cross-entropy."""
+    counts = torch.bincount(torch.as_tensor(y_train), minlength=num_classes)
+    # clamp: a class missing from train gets a finite offset, so tau = 0 stays exactly 0.
+    return tau * (counts / counts.sum()).clamp(min=1e-12).log()
+
+
 def fit_mlp(
     cfg: Config, params: dict, X_train, y_train, X_val, y_val, num_classes: int
 ) -> MLPClassifier:
-    """Cross-entropy with `mlp_optimizer` and `mlp_scheduler`; steps ReduceLROnPlateau with validation loss; keeps the epoch with the best validation accuracy, stops after `mlp_patience` without one."""
+    """Cross-entropy on the logits plus `logit_adjustment` (tau = `mlp_logit_adjust_tau`), with
+    `mlp_optimizer` and `mlp_scheduler`; steps ReduceLROnPlateau with validation loss; keeps the
+    epoch with the best validation balanced accuracy, stops after `mlp_patience` without one."""
     torch.manual_seed(cfg.seed)
     kwargs = {k: v for k, v in params.items() if k != "lr"}
     # Standardized on the device and in place: numpy would hold two more copies of the
@@ -122,7 +147,8 @@ def fit_mlp(
     )
     y = torch.tensor(y_train, device=DEVICE)
     x_val = torch.as_tensor((X_val - mean) / std, dtype=torch.float32, device=DEVICE)
-    y_val = torch.tensor(y_val, device=DEVICE)
+    y_val_t = torch.tensor(y_val, device=DEVICE)
+    adjust = logit_adjustment(y_train, num_classes, cfg.mlp_logit_adjust_tau).to(DEVICE)
     optimizer = _from_spec(
         torch.optim, cfg.mlp_optimizer, clf.model.parameters(), lr=params["lr"]
     )
@@ -131,12 +157,12 @@ def fit_mlp(
         if cfg.mlp_scheduler
         else None
     )
-    best_acc, best_state, bad_epochs = -1.0, None, 0
+    best_bal, best_state, bad_epochs = -1.0, None, 0
     for epoch in range(1, cfg.mlp_max_epochs + 1):
         clf.model.train()
         train_loss = 0.0
         for idx in torch.randperm(len(x)).split(cfg.mlp_batch_size):
-            loss = cross_entropy(clf.model(x[idx]), y[idx])
+            loss = cross_entropy(clf.model(x[idx]) + adjust, y[idx])
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
@@ -144,21 +170,23 @@ def fit_mlp(
         clf.model.eval()
         with torch.no_grad():
             logits = clf.model(x_val)
-            val_loss = cross_entropy(logits, y_val).item()
-            val_acc = (logits.argmax(1) == y_val).float().mean().item()
+            val_loss = cross_entropy(logits + adjust, y_val_t).item()
+            pred = logits.argmax(1)
+            val_acc = (pred == y_val_t).float().mean().item()
+        val_bal = macro_scores(y_val, pred.cpu().numpy())["balanced_accuracy"]
         print(
             f"  epoch {epoch:3d}  train_loss {train_loss.item() / len(x):.4f}"
-            f"  val_loss {val_loss:.4f}  val_acc {val_acc:.4f}"
+            f"  val_loss {val_loss:.4f}  val_acc {val_acc:.4f}  val_bal_acc {val_bal:.4f}"
             f"  lr {optimizer.param_groups[0]['lr']:.1e}"
-            + ("  *best" if val_acc > best_acc else "")
+            + ("  *best" if val_bal > best_bal else "")
         )
         if isinstance(scheduler, torch.optim.lr_scheduler.ReduceLROnPlateau):
             scheduler.step(val_loss)
         elif scheduler:
             scheduler.step()
-        if val_acc > best_acc:
-            best_acc, best_state, bad_epochs = (
-                val_acc,
+        if val_bal > best_bal:
+            best_bal, best_state, bad_epochs = (
+                val_bal,
                 {k: v.clone() for k, v in clf.model.state_dict().items()},
                 0,
             )
@@ -196,7 +224,7 @@ def load_head(path: str):
 def grid_search(
     name: str, candidates, fit: Callable[[dict], object], X_val, y_val, output_dir: Path
 ):
-    """Fit every candidate; return the one with the best validation accuracy at 4 decimals, ties by weighted F1.
+    """Fit every candidate; return the one with the best validation balanced accuracy at 4 decimals, ties by macro F1.
 
     Writes every candidate's validation scores to <output_dir>/<name>_grid_search.csv.
     """
@@ -207,11 +235,11 @@ def grid_search(
         row = {
             **params,
             "val_accuracy": accuracy_score(y_val, pred),
-            "val_f1": f1_score(y_val, pred, average="weighted", zero_division=0),
+            **{f"val_{k}": v for k, v in macro_scores(y_val, pred).items()},
         }
         rows.append(row)
         print(f"{name} {i}: {row}")
-        key = (round(row["val_accuracy"], 4), row["val_f1"])
+        key = (round(row["val_balanced_accuracy"], 4), row["val_macro_f1"])
         if best is None or key > best[0]:
             best = (key, model, params)
     pd.DataFrame(rows).to_csv(output_dir / f"{name}_grid_search.csv", index=False)

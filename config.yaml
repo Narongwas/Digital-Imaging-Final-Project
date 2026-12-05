@@ -14,7 +14,7 @@ num_workers: 2 # image-loading processes
 # Train and val come from OSV-5M's train.csv (val takes whole Mapillary sequences), test from
 # its test.csv. Change num_images, then run prepare-data again: a larger value keeps the
 # images already downloaded and adds new ones.
-num_images: 300000 # train + val + test
+num_images: 400000 # train + val + test
 train_size: 0.7
 val_size: 0.15 # test gets the rest
 
@@ -33,7 +33,7 @@ zero_shot_templates:
 # Grid searches pick the best validation accuracy (4 decimals), ties by weighted F1.
 mlp_grid: # 6 candidates (paper: 32)
   hidden_dim: [256, 512]
-  num_layers: [1, 2, 3]
+  num_layers: [2]
   dropout: [0.2]
   activation: [silu]
   lr: [0.0005] # learning rate; one value, e.g. [0.001], to fix it

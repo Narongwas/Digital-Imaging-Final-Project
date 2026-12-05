@@ -85,7 +85,9 @@ def load_features(cfg: Config):
     # np.resize repeats the clean rows to the full size; each view then overwrites its block in
     # place (np.concatenate would hold every view twice).
     n = len(train)
-    X["train"] = np.resize(X["train"], ((cfg.augment_views + 1) * n, X["train"].shape[1]))
+    X["train"] = np.resize(
+        X["train"], ((cfg.augment_views + 1) * n, X["train"].shape[1])
+    )
     for view in range(cfg.augment_views):
         X["train"][(view + 1) * n : (view + 2) * n] = features(train, view)
     y = {name: part["label"].to_numpy() for name, part in parts.items()}

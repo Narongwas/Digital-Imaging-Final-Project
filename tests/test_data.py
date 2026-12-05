@@ -56,7 +56,6 @@ def test_country_names():
     assert country_name("XK") == "Kosovo"
 
 
-
 def test_train_features_are_the_clean_rows_then_each_augmented_view():
     df = pd.DataFrame(
         {
@@ -71,7 +70,9 @@ def test_train_features_are_the_clean_rows_then_each_augmented_view():
         view = -1 if augment_view is None else augment_view
         return np.stack([rows.index, np.full(len(rows), view)], 1).astype(np.float32)
 
-    cfg = replace(load_config(Path(__file__).parents[1] / "config.yaml"), augment_views=2)
+    cfg = replace(
+        load_config(Path(__file__).parents[1] / "config.yaml"), augment_views=2
+    )
     with (
         patch.object(dataset, "load_metadata", return_value=df),
         patch.object(dataset, "load_clip", return_value=(None, None)),

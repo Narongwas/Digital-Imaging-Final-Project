@@ -9,9 +9,10 @@ import torch
 import torch.nn.functional as F
 from PIL import Image
 from torch.utils.data import DataLoader
+from torchvision.transforms import v2
 from tqdm.auto import tqdm
 from transformers import AutoTokenizer, CLIPImageProcessor, CLIPModel
-from torchvision.transforms import v2
+
 from dig_image_project.config import Config
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"

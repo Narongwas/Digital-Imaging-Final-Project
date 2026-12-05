@@ -1,5 +1,5 @@
 """Count OSV-5M images and sequences per country by streaming train.csv (no file saved).
-Usage: curl -sL https://huggingface.co/datasets/osv5m/osv5m/resolve/main/train.csv | python scripts/count_osv5m_countries.py asset/osv5m_train_counts.json"""
+Usage: curl -sL https://huggingface.co/datasets/osv5m/osv5m/resolve/main/train.csv | python scripts/count_osv5m_countries.py osv5m_train_counts.json"""
 import sys, csv, json, io
 out = sys.argv[1]
 stream = io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8", newline="")

@@ -1,6 +1,6 @@
 """OSV-5M train split: images per country, sorted, before the per-country cap (paper style).
-Usage: python scripts/plot_osv5m_distribution.py asset/osv5m_train_counts.json asset"""
-import sys, json, csv
+Usage: python scripts/plot_osv5m_distribution.py osv5m_train_counts.json asset"""
+import sys, json
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -22,11 +22,6 @@ def cap_for(counts, t):
 cap = cap_for(vals, round(400000 * 0.85))
 mid = sorted(vals); median = (mid[n // 2 - 1] + mid[n // 2]) / 2
 
-with open(f"{outdir}/osv5m_train_country_counts.csv", "w", newline="", encoding="utf-8") as f:
-    w = csv.writer(f); w.writerow(["rank", "country_code", "images", "share_percent", "sequences"])
-    for i, (k, v) in enumerate(items, 1):
-        w.writerow([i, k, v, round(100 * v / total, 4), d["sequences"][k]])
-
 names = {"US": "United States", "DE": "Germany", "FR": "France", "RU": "Russia", "JP": "Japan",
          "PF": "French Polynesia", "SX": "Sint Maarten", "AW": "Aruba",
          "BQ": "Caribbean Netherlands", "ER": "Eritrea"}
@@ -36,7 +31,7 @@ plt.rcParams.update({
     "font.family": "serif", "font.serif": ["Times New Roman"], "font.size": 8,
     "axes.linewidth": 0.6, "ytick.direction": "in", "ytick.right": True,
     "ytick.major.width": 0.6, "ytick.minor.width": 0.4, "ytick.major.size": 3,
-    "ytick.minor.size": 1.5, "pdf.fonttype": 42, "savefig.bbox": "tight", "savefig.pad_inches": 0.03,
+    "ytick.minor.size": 1.5, "savefig.bbox": "tight", "savefig.pad_inches": 0.03,
 })
 fig, ax = plt.subplots(figsize=(7.16, 2.7))
 ax.bar(range(n), vals, width=0.78, linewidth=0,
@@ -62,7 +57,6 @@ block(0.47, "Most images", top)
 block(0.745, "Fewest images", bottom)
 ax.text(0.03, 0.965, f"{total:,} images  |  {n} countries\nmedian {median:,.0f} images per country",
         transform=ax.transAxes, ha="left", va="top", fontsize=7.5, linespacing=1.4)
-fig.savefig(f"{outdir}/osv5m_country_distribution.pdf")
 fig.savefig(f"{outdir}/osv5m_country_distribution.png", dpi=300)
 plt.rcParams["svg.fonttype"] = "none"  # keep text as editable text, not outlines
 fig.savefig(f"{outdir}/osv5m_country_distribution.svg")

@@ -63,6 +63,9 @@ All settings are in [`config.yaml`](config.yaml). `heads` picks the classifier h
   `torch.optim.lr_scheduler`.
 - **LightGBM** grows one tree per class per round, so its grid is cut to one candidate. It runs on
   the GPU through OpenCL; set `device_type: [cpu]` without an OpenCL driver.
+- **`augment_views`** adds that many random views of each train image (random crop, brightness and
+  contrast, blur; never a horizontal flip, which swaps the side of the road). Each view is one more
+  CLIP pass over train, cached in its own file; val and test always use the clean images.
 - **Changing `clip_model`** computes new features (cached per encoder) and needs a new `train`:
   `evaluate` refuses heads saved with another encoder.
 
@@ -77,6 +80,7 @@ Outputs in `outputs/osv5m/`:
 | `lightgbm_grid_search.csv`, `mlp_grid_search.csv` | validation scores of every candidate |
 | `clip_vitl14_mlp_probe.pt`, `lightgbm_head.pkl` | the trained heads (file name kept from GeoSEAN, whatever the encoder) |
 | `feature_cache/geolocal__StreetCLIP.npz` | CLIP features, one file per encoder (`/` in `clip_model` becomes `__`), reused by later runs (recomputed when the sample changes) |
+| `feature_cache/geolocal__StreetCLIP__aug<n>.npz` | features of augmented train view n (delete them after changing the augmentation) |
 
 ## Evaluate
 

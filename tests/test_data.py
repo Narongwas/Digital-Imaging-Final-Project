@@ -3,8 +3,15 @@
 Run: uv run python tests/test_data.py (pytest also collects the test_ functions).
 """
 
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
 import pandas as pd
 
+from dig_image_project.config import load_config
+from dig_image_project.data import dataset
 from dig_image_project.data.osv5m import cap_for, country_name, sample, val_sequences
 
 
@@ -47,6 +54,33 @@ def test_val_takes_whole_sequences_and_leaves_train_in_every_country():
 def test_country_names():
     assert country_name("KR") == "South Korea"
     assert country_name("XK") == "Kosovo"
+
+
+
+def test_train_features_are_the_clean_rows_then_each_augmented_view():
+    df = pd.DataFrame(
+        {
+            "file_name": [f"{i}.jpg" for i in range(5)],
+            "label": [0, 1, 0, 1, 0],
+            "split": ["train", "val", "train", "test", "train"],
+        }
+    )
+
+    def fake_features(model, processor, rows, *args, augment_view=None):
+        """Row index and view (-1 = clean) as the two feature columns."""
+        view = -1 if augment_view is None else augment_view
+        return np.stack([rows.index, np.full(len(rows), view)], 1).astype(np.float32)
+
+    cfg = replace(load_config(Path(__file__).parents[1] / "config.yaml"), augment_views=2)
+    with (
+        patch.object(dataset, "load_metadata", return_value=df),
+        patch.object(dataset, "load_clip", return_value=(None, None)),
+        patch.object(dataset, "cached_image_features", fake_features),
+    ):
+        _, _, X, y, _ = dataset.load_features(cfg)
+    assert X["train"].tolist() == [[i, v] for v in (-1, 0, 1) for i in (0, 2, 4)]
+    assert y["train"].tolist() == [0, 0, 0] * 3
+    assert X["val"].tolist() == [[1, -1]] and X["test"].tolist() == [[3, -1]]
 
 
 if __name__ == "__main__":

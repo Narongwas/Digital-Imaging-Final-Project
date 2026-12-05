@@ -110,12 +110,16 @@ def fit_mlp(
     """Cross-entropy with `mlp_optimizer` and `mlp_scheduler`; steps ReduceLROnPlateau with validation loss; keeps the epoch with the best validation accuracy, stops after `mlp_patience` without one."""
     torch.manual_seed(cfg.seed)
     kwargs = {k: v for k, v in params.items() if k != "lr"}
-    mean = X_train.mean(0, keepdims=True)
-    std = X_train.std(0, keepdims=True) + 1e-6
+    # Standardized on the device and in place: numpy would hold two more copies of the
+    # (augmented, several GB) train features in RAM. torch.tensor copies, so X_train is untouched.
+    x = torch.tensor(X_train, dtype=torch.float32, device=DEVICE)
+    std, mean = torch.std_mean(x, 0, correction=0, keepdim=True)
+    std += 1e-6
+    x.sub_(mean).div_(std)
+    mean, std = mean.cpu().numpy(), std.cpu().numpy()
     clf = MLPClassifier(
         MLPProbe(X_train.shape[1], num_classes, **kwargs).to(DEVICE), kwargs, mean, std
     )
-    x = torch.as_tensor((X_train - mean) / std, dtype=torch.float32, device=DEVICE)
     y = torch.tensor(y_train, device=DEVICE)
     x_val = torch.as_tensor((X_val - mean) / std, dtype=torch.float32, device=DEVICE)
     y_val = torch.tensor(y_val, device=DEVICE)

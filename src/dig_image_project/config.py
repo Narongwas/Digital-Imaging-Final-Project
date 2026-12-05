@@ -14,6 +14,7 @@ class Config:
     clip_model: str
     batch_size: int
     num_workers: int
+    augment_views: int
     num_images: int
     train_size: float
     val_size: float

@@ -5,6 +5,7 @@ per split. The data folder, written by `prepare-data` (data/osv5m.py), holds met
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from dig_image_project.config import Config
@@ -42,7 +43,8 @@ def split(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
 
 
 def load_features(cfg: Config):
-    """Return (countries, splits, X, y, CLIP model): metadata, split and CLIP features per split."""
+    """Return (countries, splits, X, y, CLIP model): metadata, split and CLIP features per split.
+    X["train"] also holds augment_views augmented copies of the train images after the clean ones."""
     df = load_metadata(cfg.data_dir)
     countries = df.drop_duplicates("label").sort_values("label")
     if countries["label"].tolist() != list(range(len(countries))):
@@ -59,15 +61,33 @@ def load_features(cfg: Config):
         print(f"{name}: {len(part)} images")
 
     model, processor = load_clip(cfg.clip_model)
-    features = cached_image_features(
-        model,
-        processor,
-        df,
-        cfg.cache_dir,
-        cfg.clip_model,
-        cfg.batch_size,
-        cfg.num_workers,
-    )
-    X = {name: features[part.index.to_numpy()] for name, part in parts.items()}
+
+    def features(rows: pd.DataFrame, view: int | None = None) -> np.ndarray:
+        return cached_image_features(
+            model,
+            processor,
+            rows,
+            cfg.cache_dir,
+            cfg.clip_model,
+            cfg.batch_size,
+            cfg.num_workers,
+            augment_view=view,
+        )
+
+    train = parts["train"]
+    # Missing augmented views first, each dropped once cached, so CLIP runs before the large
+    # arrays below are in RAM (with them, a 14 GB machine ran out of memory).
+    for view in range(cfg.augment_views):
+        features(train, view)
+    clean = features(df)
+    X = {name: clean[part.index.to_numpy()] for name, part in parts.items()}
+    del clean
+    # np.resize repeats the clean rows to the full size; each view then overwrites its block in
+    # place (np.concatenate would hold every view twice).
+    n = len(train)
+    X["train"] = np.resize(X["train"], ((cfg.augment_views + 1) * n, X["train"].shape[1]))
+    for view in range(cfg.augment_views):
+        X["train"][(view + 1) * n : (view + 2) * n] = features(train, view)
     y = {name: part["label"].to_numpy() for name, part in parts.items()}
+    y["train"] = np.tile(y["train"], cfg.augment_views + 1)
     return countries, parts, X, y, model

@@ -1,5 +1,5 @@
 """OSV-5M train split: images per country, sorted, before the per-country cap (paper style).
-Usage: python scripts/plot_osv5m_distribution.py osv5m_train_counts.json asset"""
+Usage: python scripts/plot_osv5m_distribution.py scripts/osv5m_train_counts.json asset"""
 import sys, json
 import matplotlib
 matplotlib.use("Agg")

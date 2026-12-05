@@ -11,9 +11,10 @@ from Mapillary, ~220 countries). The method is the classification part of
    (`geolocal/StreetCLIP`): CLIP ViT-L/14 at 336 px, further trained on street-level images for
    geolocation. GeoSEAN's `openai/clip-vit-large-patch14` (224 px) also works: set `clip_model`.
 2. Three classifiers on those features: CLIP zero-shot (5 prompt templates), LightGBM and an MLP
-   probe. LightGBM and the MLP are tuned by grid search; each picks the best validation accuracy.
-3. Test top-1 and top-5 accuracy and weighted precision, recall and F1, a per-country report and a confusion
-   matrix.
+   probe. LightGBM and the MLP are tuned by grid search; each picks the best validation balanced
+   accuracy (mean recall per country).
+3. Test top-1 and top-5 accuracy, weighted precision, recall and F1, balanced accuracy and macro F1,
+   a per-country report and a confusion matrix.
 
 ## Setup
 
@@ -58,9 +59,13 @@ All settings are in [`config.yaml`](config.yaml). `heads` picks the classifier h
 
 - **MLP**: 6 candidates (`hidden_dim` 256/512 × 1–3 layers), AdamW, up to 120 epochs.
   `ReduceLROnPlateau` lowers the learning rate when validation loss stalls; early stopping ends a
-  candidate after 50 epochs without a better validation accuracy, keeping its best epoch.
+  candidate after 30 epochs without a better validation balanced accuracy, keeping its best epoch.
   `mlp_optimizer` and `mlp_scheduler` take any class in `torch.optim` and
   `torch.optim.lr_scheduler`.
+- **`mlp_logit_adjust_tau`**: the MLP trains with logit-adjusted cross-entropy
+  ([Menon et al.](https://arxiv.org/abs/2007.07314)): logits + τ·log(share of each country in
+  train) in the loss, plain logits at prediction, so rare countries are predicted more often.
+  `0` is plain cross-entropy; `1.0` (the paper's default) in `config.yaml`.
 - **LightGBM** grows one tree per class per round, so its grid is cut to one candidate. It runs on
   the GPU through OpenCL; set `device_type: [cpu]` without an OpenCL driver.
 - **`augment_views`** adds that many random views of each train image (random crop, brightness and
@@ -74,7 +79,7 @@ Outputs in `outputs/osv5m/`:
 | File | Content |
 | --- | --- |
 | `split_{train,val,test}.csv` | the split |
-| `results.csv` | test top-1 and top-5 accuracy, precision, recall, F1 per head |
+| `results.csv` | test top-1 and top-5 accuracy, weighted precision, recall, F1, balanced accuracy and macro F1 per head (the last two only over the countries in test) |
 | `<head>_classification_report.txt`, `<head>_test_predictions.csv` | each head per country and per image |
 | `<head>_confusion_matrix.csv` | image counts, rows = true country, columns = predicted |
 | `lightgbm_grid_search.csv`, `mlp_grid_search.csv` | validation scores of every candidate |

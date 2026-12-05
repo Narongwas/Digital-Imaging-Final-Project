@@ -16,7 +16,7 @@ with open(src, encoding="utf-8") as f:
 items = sorted(d["counts"].items(), key=lambda x: (-x[1], x[0]))
 codes = [k for k, _ in items]
 vals = [v for _, v in items]
-total, n = sum(vals), len(vals)
+n = len(vals)
 
 
 def cap_for(counts, t):
@@ -31,8 +31,6 @@ def cap_for(counts, t):
 
 
 cap = cap_for(vals, round(400000 * 0.85))
-mid = sorted(vals)
-median = (mid[n // 2 - 1] + mid[n // 2]) / 2
 
 names = {
     "US": "United States",
@@ -54,7 +52,7 @@ plt.rcParams.update(
         "font.serif": ["Times New Roman"],
         "font.size": 8,
         "axes.linewidth": 0.6,
-        "ytick.direction": "in",
+        "ytick.direction": "out",  # out: ticks stay off the bars
         "ytick.right": True,
         "ytick.major.width": 0.6,
         "ytick.minor.width": 0.4,
@@ -80,17 +78,12 @@ ax.yaxis.set_major_formatter(
     FuncFormatter(lambda v, _: f"{int(v):,}" if v >= 1 else "")
 )
 ax.set_xticks([])
-ax.set_ylabel("Images (log scale)")
-ax.set_xlabel(f"{n} countries, sorted by number of images (most \u2192 fewest)")
+ax.set_ylabel("Number of images")
+ax.set_xlabel(f"{n} countries")
 
 ax.axhline(cap, color="black", lw=0.8, ls=(0, (4, 2)))
 ax.text(
-    n - 3,
-    cap / 1.35,
-    f"per-country cap = {cap:,} (400k sample, train+val)",
-    ha="right",
-    va="top",
-    fontsize=7,
+    n - 3, cap / 1.35, f"per-country cap = {cap:,}", ha="right", va="top", fontsize=7
 )
 
 
@@ -114,16 +107,6 @@ def block(x0, title, idx, width=0.235, y0=0.965, step=0.062):
 
 block(0.47, "Most images", top)
 block(0.745, "Fewest images", bottom)
-ax.text(
-    0.03,
-    0.965,
-    f"{total:,} images  |  {n} countries\nmedian {median:,.0f} images per country",
-    transform=ax.transAxes,
-    ha="left",
-    va="top",
-    fontsize=7.5,
-    linespacing=1.4,
-)
 fig.savefig(f"{outdir}/osv5m_country_distribution.png", dpi=300)
 plt.rcParams["svg.fonttype"] = "none"  # keep text as editable text, not outlines
 fig.savefig(f"{outdir}/osv5m_country_distribution.svg")

@@ -9,6 +9,9 @@ cache_dir: outputs/osv5m/feature_cache # CLIP features, reused across runs
 clip_model: "geolocal/StreetCLIP" # frozen encoder
 batch_size: 32 # images per CLIP forward pass
 num_workers: 2 # image-loading processes
+# Extra random views (crop, brightness/contrast, blur) of each train image for the heads to fit on;
+# each is a CLIP pass over train, cached like the clean features. 0 = off. Val and test stay clean.
+augment_views: 1
 
 # prepare-data: images sampled from every country, up to the same number per country.
 # Train and val come from OSV-5M's train.csv (val takes whole Mapillary sequences), test from
@@ -21,7 +24,7 @@ val_size: 0.15 # test gets the rest
 # Classifier heads on the CLIP features, any of: zero_shot, lightgbm, mlp. Each listed head
 # is scored on the test split; lightgbm and mlp are also tuned by grid search and saved for
 # `predict` (<output_dir>/lightgbm_head.pkl, <output_dir>/clip_vitl14_mlp_probe.pt).
-heads: [zero_shot, mlp]
+heads: [mlp]
 
 zero_shot_templates:
   - A Street View photo in {country}.
@@ -32,7 +35,7 @@ zero_shot_templates:
 
 # Grid searches pick the best validation accuracy (4 decimals), ties by weighted F1.
 mlp_grid: # 6 candidates (paper: 32)
-  hidden_dim: [256, 512]
+  hidden_dim: [512]
   num_layers: [2]
   dropout: [0.2]
   activation: [silu]

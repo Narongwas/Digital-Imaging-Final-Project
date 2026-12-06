@@ -26,7 +26,7 @@ class Config:
     mlp_scheduler: dict | None
     mlp_max_epochs: int
     mlp_patience: int | None
-    mlp_logit_adjust_tau: float
+    mlp_logit_adjust_tau: list[float]
     lightgbm_grid: dict[str, list]
 
 
@@ -38,4 +38,10 @@ def load_config(path: str) -> Config:
         cfg = Config(**yaml.safe_load(f))
     if not cfg.heads or set(cfg.heads) - set(HEADS):
         raise ValueError(f"heads must be a non-empty list of {HEADS}, got {cfg.heads}")
+    taus = cfg.mlp_logit_adjust_tau
+    # Distinct: each value names an MLP head and its files.
+    if not isinstance(taus, list) or not taus or len(set(taus)) < len(taus):
+        raise ValueError(
+            f"mlp_logit_adjust_tau must be a non-empty list of distinct numbers, got {taus}"
+        )
     return cfg

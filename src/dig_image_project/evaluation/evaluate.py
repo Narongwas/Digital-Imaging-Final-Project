@@ -1,6 +1,7 @@
 """Evaluation: score the heads in `heads` on the test split.
 
-`evaluate` loads the heads that `train` saved in <output_dir>; `train` calls write_reports
+`evaluate` loads the heads that `train` saved in <output_dir> (`mlp` = mlp_tau<tau> for each
+`mlp_logit_adjust_tau` value); `train` calls write_reports
 directly after fitting. Outputs in <output_dir>: results.csv (test top-1 and top-5 accuracy
 weighted precision/recall/F1, balanced accuracy and macro F1 per head) and, per head, <head>_classification_report.txt,
 <head>_confusion_matrix.csv and <head>_test_predictions.csv.
@@ -21,7 +22,7 @@ from sklearn.metrics import (
 from dig_image_project.config import Config
 from dig_image_project.data.dataset import load_features
 from dig_image_project.model.encoder import zero_shot
-from dig_image_project.model.probes import HEAD_FILES, load_head, macro_scores
+from dig_image_project.model.probes import head_file, load_head, macro_scores, mlp_heads
 
 
 def scores(y_true: np.ndarray, proba: np.ndarray) -> dict[str, float]:
@@ -101,11 +102,12 @@ def evaluate(cfg: Config) -> pd.DataFrame:
         if head == "zero_shot":
             probas[head] = zero_shot(cfg, model, countries, X["test"])
             continue
-        clf, saved_classes, encoder = load_head(out / HEAD_FILES[head])
-        if (saved_classes, encoder) != (class_names, cfg.clip_model):
-            raise ValueError(
-                f"{head} head was trained on {encoder} features with classes {saved_classes}, "
-                f"but the config uses {cfg.clip_model} and {class_names}"
-            )
-        probas[head] = clf.predict_proba(X["test"])
+        for name in mlp_heads(cfg) if head == "mlp" else [head]:
+            clf, saved_classes, encoder = load_head(out / head_file(name))
+            if (saved_classes, encoder) != (class_names, cfg.clip_model):
+                raise ValueError(
+                    f"{name} head was trained on {encoder} features with classes {saved_classes}, "
+                    f"but the config uses {cfg.clip_model} and {class_names}"
+                )
+            probas[name] = clf.predict_proba(X["test"])
     return write_reports(probas, class_names, parts["test"], y["test"], out)

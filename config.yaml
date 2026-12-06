@@ -23,8 +23,8 @@ val_size: 0.15 # test gets the rest
 
 # Classifier heads on the CLIP features, any of: zero_shot, lightgbm, mlp. Each listed head
 # is scored on the test split; lightgbm and mlp are also tuned by grid search and saved for
-# `predict` (<output_dir>/lightgbm_head.pkl, <output_dir>/clip_vitl14_mlp_probe.pt).
-heads: [mlp]
+# `predict` (<output_dir>/lightgbm_head.pkl, <output_dir>/clip_vitl14_mlp_tau<tau>_probe.pt).
+heads: [zero_shot, mlp]
 
 zero_shot_templates:
   - A Street View photo in {country}.
@@ -35,7 +35,7 @@ zero_shot_templates:
 
 # Grid searches pick the best validation balanced accuracy (mean recall per country, 4 decimals),
 # ties by macro F1.
-mlp_grid: # 6 candidates (paper: 32)
+mlp_grid: # 1 candidate (paper: 32)
   hidden_dim: [512]
   num_layers: [2]
   dropout: [0.2]
@@ -49,7 +49,9 @@ mlp_patience: 30
 # Logit-adjusted loss (Menon et al., arXiv 2007.07314): the MLP trains on logits + tau * log(prior),
 # prior = each country's share of train, and predicts with the plain logits, which lifts rare
 # countries (balanced accuracy). 0 = plain cross-entropy; the paper's default is 1.
-mlp_logit_adjust_tau: 1.0
+# Each value is its own MLP head, mlp_tau<tau> (mlp_tau0, mlp_tau1), with its own grid search,
+# saved probe and row in results.csv, so the values compare on test.
+mlp_logit_adjust_tau: [0, 1]
 # Any class in torch.optim; the other keys are its arguments (lr comes from mlp_grid).
 mlp_optimizer:
   name: AdamW # e.g. Adam, SGD (add momentum: 0.9), RMSprop

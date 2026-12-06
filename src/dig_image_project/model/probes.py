@@ -15,8 +15,16 @@ from torch import nn
 from dig_image_project.config import Config
 from dig_image_project.model.encoder import DEVICE
 
-# Where train saves each trained head and evaluate loads it, inside <output_dir>.
-HEAD_FILES = {"mlp": "clip_vitl14_mlp_probe.pt", "lightgbm": "lightgbm_head.pkl"}
+
+def mlp_heads(cfg: Config) -> dict[str, float]:
+    """One MLP head per `mlp_logit_adjust_tau` value: head name (mlp_tau0, mlp_tau1) -> tau."""
+    return {f"mlp_tau{tau:g}": tau for tau in cfg.mlp_logit_adjust_tau}
+
+
+def head_file(head: str) -> str:
+    """Where train saves a trained head and evaluate loads it, inside <output_dir>."""
+    return "lightgbm_head.pkl" if head == "lightgbm" else f"clip_vitl14_{head}_probe.pt"
+
 
 cross_entropy = nn.CrossEntropyLoss(reduction="mean")
 
@@ -128,9 +136,16 @@ def logit_adjustment(y_train, num_classes: int, tau: float) -> torch.Tensor:
 
 
 def fit_mlp(
-    cfg: Config, params: dict, X_train, y_train, X_val, y_val, num_classes: int
+    cfg: Config,
+    params: dict,
+    X_train,
+    y_train,
+    X_val,
+    y_val,
+    num_classes: int,
+    tau: float,
 ) -> MLPClassifier:
-    """Cross-entropy on the logits plus `logit_adjustment` (tau = `mlp_logit_adjust_tau`), with
+    """Cross-entropy on the logits plus `logit_adjustment` (tau, one `mlp_logit_adjust_tau` value), with
     `mlp_optimizer` and `mlp_scheduler`; steps ReduceLROnPlateau with validation loss; keeps the
     epoch with the best validation balanced accuracy, stops after `mlp_patience` without one."""
     torch.manual_seed(cfg.seed)
@@ -148,7 +163,7 @@ def fit_mlp(
     y = torch.tensor(y_train, device=DEVICE)
     x_val = torch.as_tensor((X_val - mean) / std, dtype=torch.float32, device=DEVICE)
     y_val_t = torch.tensor(y_val, device=DEVICE)
-    adjust = logit_adjustment(y_train, num_classes, cfg.mlp_logit_adjust_tau).to(DEVICE)
+    adjust = logit_adjustment(y_train, num_classes, tau).to(DEVICE)
     optimizer = _from_spec(
         torch.optim, cfg.mlp_optimizer, clf.model.parameters(), lr=params["lr"]
     )

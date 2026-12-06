@@ -57,7 +57,7 @@ uv run train
 All settings are in [`config.yaml`](config.yaml). `heads` picks the classifier heads to run: any of
 `zero_shot`, `lightgbm`, `mlp` (`[zero_shot, mlp]` in `config.yaml`).
 
-- **MLP**: 6 candidates (`hidden_dim` 256/512 × 1–3 layers), AdamW, up to 120 epochs.
+- **MLP**: 1 candidate per τ (`hidden_dim` 512, 2 layers, SiLU, dropout 0.2, lr 5e-4), AdamW, up to 120 epochs.
   `ReduceLROnPlateau` lowers the learning rate when validation loss stalls; early stopping ends a
   candidate after 30 epochs without a better validation balanced accuracy, keeping its best epoch.
   `mlp_optimizer` and `mlp_scheduler` take any class in `torch.optim` and

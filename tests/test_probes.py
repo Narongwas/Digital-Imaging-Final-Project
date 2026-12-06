@@ -3,11 +3,18 @@
 Run: uv run python tests/test_probes.py (pytest also collects the test_ functions).
 """
 
+from types import SimpleNamespace
+
 import numpy as np
 import torch
 from sklearn.metrics import balanced_accuracy_score
 
-from dig_image_project.model.probes import logit_adjustment, macro_scores
+from dig_image_project.model.probes import (
+    head_file,
+    logit_adjustment,
+    macro_scores,
+    mlp_heads,
+)
 
 
 def test_logit_adjustment_is_tau_log_prior():
@@ -17,6 +24,13 @@ def test_logit_adjustment_is_tau_log_prior():
     adjust = logit_adjustment(y, 3, 2.0)
     assert torch.allclose(adjust[:2], 2 * torch.tensor([0.75, 0.25]).log())
     assert adjust[2].isfinite()
+
+
+def test_one_mlp_head_per_tau():
+    heads = mlp_heads(SimpleNamespace(mlp_logit_adjust_tau=[0, 1, 0.5]))
+    assert heads == {"mlp_tau0": 0, "mlp_tau1": 1, "mlp_tau0.5": 0.5}
+    assert head_file("mlp_tau1") == "clip_vitl14_mlp_tau1_probe.pt"
+    assert head_file("lightgbm") == "lightgbm_head.pkl"
 
 
 def test_macro_scores_count_only_classes_in_the_split():

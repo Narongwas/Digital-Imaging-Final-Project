@@ -1,8 +1,9 @@
 """Training pipeline: split -> CLIP features -> fit the heads in `heads` -> evaluation.
 
-Writes split_{train,val,test}.csv, <head>_grid_search.csv and the trained heads
-(clip_vitl14_mlp_probe.pt, lightgbm_head.pkl) to <output_dir>, then the evaluation outputs
-(see evaluation/evaluate.py).
+`mlp` is one head per `mlp_logit_adjust_tau` value (mlp_tau0, mlp_tau1). Writes
+split_{train,val,test}.csv, <head>_grid_search.csv and the trained heads
+(clip_vitl14_mlp_tau<tau>_probe.pt, lightgbm_head.pkl) to <output_dir>, then the evaluation
+outputs (see evaluation/evaluate.py).
 """
 
 from pathlib import Path
@@ -15,10 +16,11 @@ from dig_image_project.data.dataset import load_features
 from dig_image_project.evaluation.evaluate import write_reports
 from dig_image_project.model.encoder import zero_shot
 from dig_image_project.model.probes import (
-    HEAD_FILES,
     fit_lightgbm,
     fit_mlp,
     grid_search,
+    head_file,
+    mlp_heads,
     save_lightgbm,
 )
 
@@ -46,19 +48,28 @@ def run(cfg: Config) -> pd.DataFrame:
                 y["val"],
                 out,
             )
-            save_lightgbm(clf, out / HEAD_FILES[head], class_names, cfg.clip_model)
-        else:
+            save_lightgbm(clf, out / head_file(head), class_names, cfg.clip_model)
+            probas[head] = clf.predict_proba(X["test"])
+            continue
+        for name, tau in mlp_heads(cfg).items():
             clf = grid_search(
-                "mlp",
+                name,
                 ParameterGrid(cfg.mlp_grid),
-                lambda p: fit_mlp(
-                    cfg, p, X["train"], y["train"], X["val"], y["val"], len(class_names)
+                lambda p, tau=tau: fit_mlp(
+                    cfg,
+                    p,
+                    X["train"],
+                    y["train"],
+                    X["val"],
+                    y["val"],
+                    len(class_names),
+                    tau,
                 ),
                 X["val"],
                 y["val"],
                 out,
             )
-            clf.save(out / HEAD_FILES[head], class_names, cfg.clip_model)
-        probas[head] = clf.predict_proba(X["test"])
+            clf.save(out / head_file(name), class_names, cfg.clip_model)
+            probas[name] = clf.predict_proba(X["test"])
 
     return write_reports(probas, class_names, parts["test"], y["test"], out)

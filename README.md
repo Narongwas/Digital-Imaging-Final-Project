@@ -65,7 +65,9 @@ All settings are in [`config.yaml`](config.yaml). `heads` picks the classifier h
 - **`mlp_logit_adjust_tau`**: the MLP trains with logit-adjusted cross-entropy
   ([Menon et al.](https://arxiv.org/abs/2007.07314)): logits + τ·log(share of each country in
   train) in the loss, plain logits at prediction, so rare countries are predicted more often.
-  `0` is plain cross-entropy; `1.0` (the paper's default) in `config.yaml`.
+  `0` is plain cross-entropy, `1` the paper's default. Each listed value is its own MLP head,
+  `mlp_tau<τ>`: `[0, 1]` in `config.yaml` trains `mlp_tau0` and `mlp_tau1`, each with its own
+  grid search and saved probe, side by side in `results.csv`.
 - **LightGBM** grows one tree per class per round, so its grid is cut to one candidate. It runs on
   the GPU through OpenCL; set `device_type: [cpu]` without an OpenCL driver.
 - **`augment_views`** adds that many random views of each train image (random crop, brightness and
@@ -82,8 +84,8 @@ Outputs in `outputs/osv5m/`:
 | `results.csv` | test top-1 and top-5 accuracy, weighted precision, recall, F1, balanced accuracy and macro F1 per head (the last two only over the countries in test) |
 | `<head>_classification_report.txt`, `<head>_test_predictions.csv` | each head per country and per image |
 | `<head>_confusion_matrix.csv` | image counts, rows = true country, columns = predicted |
-| `lightgbm_grid_search.csv`, `mlp_grid_search.csv` | validation scores of every candidate |
-| `clip_vitl14_mlp_probe.pt`, `lightgbm_head.pkl` | the trained heads (file name kept from GeoSEAN, whatever the encoder) |
+| `lightgbm_grid_search.csv`, `mlp_tau<τ>_grid_search.csv` | validation scores of every candidate |
+| `clip_vitl14_mlp_tau<τ>_probe.pt`, `lightgbm_head.pkl` | the trained heads (file name after GeoSEAN's `clip_vitl14_mlp_probe.pt`, whatever the encoder) |
 | `feature_cache/geolocal__StreetCLIP.npz` | CLIP features, one file per encoder (`/` in `clip_model` becomes `__`), reused by later runs (recomputed when the sample changes) |
 | `feature_cache/geolocal__StreetCLIP__aug<n>.npz` | features of augmented train view n (delete them after changing the augmentation) |
 

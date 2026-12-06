@@ -16,7 +16,7 @@ def main(argv: list[str] | None = None) -> None:
     predict.add_argument("images", nargs="+")
     predict.add_argument(
         "--probe",
-        default="outputs/osv5m/clip_vitl14_mlp_probe.pt",
+        default="outputs/osv5m/clip_vitl14_mlp_tau1_probe.pt",
         help="saved head: an MLP .pt (ours or GeoSEAN's released probe) or lightgbm_head.pkl",
     )
     predict.add_argument("--top-k", type=int, default=3)

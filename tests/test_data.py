@@ -65,7 +65,7 @@ def test_train_features_are_the_clean_rows_then_each_augmented_view():
         }
     )
 
-    def fake_features(model, processor, rows, *args, augment_view=None):
+    def fake_features(model, processor, rows, *args, augment_view=None, augment=()):
         """Row index and view (-1 = clean) as the two feature columns."""
         view = -1 if augment_view is None else augment_view
         return np.stack([rows.index, np.full(len(rows), view)], 1).astype(np.float32)

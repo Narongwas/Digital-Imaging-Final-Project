@@ -70,9 +70,17 @@ All settings are in [`config.yaml`](config.yaml). `heads` picks the classifier h
   grid search and saved probe, side by side in `results.csv`.
 - **LightGBM** grows one tree per class per round, so its grid is cut to one candidate. It runs on
   the GPU through OpenCL; set `device_type: [cpu]` without an OpenCL driver.
-- **`augment_views`** adds that many random views of each train image (random crop, brightness and
-  contrast, blur; never a horizontal flip, which swaps the side of the road). Each view is one more
-  CLIP pass over train, cached in its own file; val and test always use the clean images.
+- **`augment_views`** adds that many random views of each train image, made by the `augment`
+  transforms: `color_jitter` (brightness and contrast ×0.8–1.2, for the lighting and exposure of
+  different cameras), `gaussian_blur` (σ 0.1–2 on a 9×9 kernel, for soft or moving cameras) and
+  `crop` (a random 50–100% of the image). Never a horizontal flip, which swaps the side of the road.
+  Each view is one more CLIP pass over train, cached in a file named after the transforms and their
+  settings, so changing them computes new features; val and test always use the clean images.
+  `asset/osv5m_augmentation_examples.png` shows each one (`scripts/plot_osv5m_augmentation.py`).
+- **Augmentation ablation**: `uv run python scripts/run_augment_ablation.py config.yaml` trains the
+  τ = 1 MLP with no augmentation, jitter only, blur only and both, and writes their validation and
+  test scores to `<output_dir>_augment/ablation.csv`. Three CLIP passes over train, one per setting
+  with augmentation (the clean features come from the cache).
 - **Changing `clip_model`** computes new features (cached per encoder) and needs a new `train`:
   `evaluate` refuses heads saved with another encoder.
 
@@ -87,7 +95,7 @@ Outputs in `outputs/osv5m/`:
 | `lightgbm_grid_search.csv`, `mlp_tau<τ>_grid_search.csv` | validation scores of every candidate |
 | `clip_vitl14_mlp_tau<τ>_probe.pt`, `lightgbm_head.pkl` | the trained heads (file name after GeoSEAN's `clip_vitl14_mlp_probe.pt`, whatever the encoder) |
 | `feature_cache/geolocal__StreetCLIP.npz` | CLIP features, one file per encoder (`/` in `clip_model` becomes `__`), reused by later runs (recomputed when the sample changes) |
-| `feature_cache/geolocal__StreetCLIP__aug<n>.npz` | features of augmented train view n (delete them after changing the augmentation) |
+| `feature_cache/geolocal__StreetCLIP__aug<n>_<augment>_<hash>.npz` | features of augmented train view n, one file per `augment` list and settings (`<hash>`) |
 
 ## Evaluate
 

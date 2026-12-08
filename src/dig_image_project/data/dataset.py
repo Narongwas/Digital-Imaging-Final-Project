@@ -72,6 +72,7 @@ def load_features(cfg: Config):
             cfg.batch_size,
             cfg.num_workers,
             augment_view=view,
+            augment=cfg.augment,
         )
 
     train = parts["train"]

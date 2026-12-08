@@ -9,9 +9,13 @@ cache_dir: outputs/osv5m/feature_cache # CLIP features, reused across runs
 clip_model: "geolocal/StreetCLIP" # frozen encoder
 batch_size: 32 # images per CLIP forward pass
 num_workers: 2 # image-loading processes
-# Extra random views (crop, brightness/contrast, blur) of each train image for the heads to fit on;
-# each is a CLIP pass over train, cached like the clean features. 0 = off. Val and test stay clean.
+# Extra random views of each train image for the heads to fit on; each is a CLIP pass over
+# train, cached like the clean features. 0 = off. Val and test stay clean.
 augment_views: 1
+# The transforms of each view, in this order, any of: color_jitter (brightness and contrast
+# x0.8-1.2: lighting, exposure, camera), gaussian_blur (sigma 0.1-2: soft or moving cameras),
+# crop (random 50-100% of the image). Each list gets cache files of its own.
+augment: [color_jitter, gaussian_blur]
 
 # prepare-data: images sampled from every country, up to the same number per country.
 # Train and val come from OSV-5M's train.csv (val takes whole Mapillary sequences), test from

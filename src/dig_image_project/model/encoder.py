@@ -1,5 +1,6 @@
 """Frozen CLIP encoder: pooled image features (cached on disk) and the zero-shot baseline."""
 
+import hashlib
 from functools import partial
 from pathlib import Path
 
@@ -23,20 +24,28 @@ def load_clip(name: str) -> tuple[CLIPModel, CLIPImageProcessor]:
     return model, CLIPImageProcessor.from_pretrained(name)
 
 
+# Train-image augmentations by their name in config.yaml `augment`, each given the encoder's input
+# size. No horizontal flip: it would swap the side of the road traffic drives on, a country cue.
+AUGMENTATIONS = {
+    "crop": lambda size: v2.RandomResizedCrop(size, scale=(0.5, 1.0)),
+    "color_jitter": lambda size: v2.ColorJitter(brightness=0.2, contrast=0.2),
+    # 9 px holds +-2 sigma at sigma 2. A 3 px kernel cuts the Gaussian off: on these 512 px high
+    # images, sigma 1 and 2 then blur the 336 px input alike, barely (PSNR 40 and 39 dB).
+    "gaussian_blur": lambda size: v2.GaussianBlur(kernel_size=9, sigma=(0.1, 2.0)),
+}
+
+
+def augmentation(names: list[str], size: int) -> v2.Compose:
+    """The `augment` transforms, applied in the order named."""
+    return v2.Compose([AUGMENTATIONS[name](size) for name in names])
+
+
 def _load_batch(
-    processor: CLIPImageProcessor, paths: list[str], augment: bool = False
+    processor: CLIPImageProcessor, paths: list[str], augment: v2.Compose | None = None
 ) -> torch.Tensor:
     images = [Image.open(p).convert("RGB") for p in paths]
-    if augment:
-        # No horizontal flip: it would swap the side of the road traffic drives on, a country cue.
-        transform = v2.Compose(
-            [
-                v2.RandomResizedCrop(processor.crop_size["height"], scale=(0.5, 1.0)),
-                v2.ColorJitter(brightness=0.2, contrast=0.2),
-                v2.GaussianBlur(kernel_size=3, sigma=(0.1, 2.0)),
-            ]
-        )
-        images = [transform(image) for image in images]
+    if augment is not None:
+        images = [augment(image) for image in images]
     # The processor still resizes, crops and normalizes, so augmented and clean images match in form.
     return processor(images=images, return_tensors="pt")["pixel_values"]
 
@@ -48,7 +57,7 @@ def image_features(
     paths: list[str],
     batch_size=32,
     num_workers=0,
-    augment=False,
+    augment: v2.Compose | None = None,
 ) -> np.ndarray:
     """Pooled output of the vision tower (1024-d for ViT-L/14), as GeoSEAN's probes expect."""
     loader = DataLoader(
@@ -78,13 +87,19 @@ def cached_image_features(
     batch_size: int,
     num_workers: int,
     augment_view: int | None = None,
+    augment: list[str] = (),
 ) -> np.ndarray:
-    """Features for every row of df, in order; augment_view n gives the nth random augmented view,
-    in a cache file of its own. Recomputes all of them when the cache misses a file."""
-    # shortcut: the cache is keyed by file name only; delete it if images or the augmentation change.
+    """Features for every row of df, in order; augment_view n gives the nth random view through
+    the `augment` transforms, in a cache file of its own. Recomputes all of them when the cache
+    misses a file."""
+    # shortcut: the cache is keyed by file name only; delete it if the images change.
     name = clip_name.replace("/", "__")
+    transform = None
     if augment_view is not None:
-        name += f"__aug{augment_view}"
+        transform = augmentation(augment, processor.crop_size["height"])
+        # The transforms and their settings name the file: changing them computes new features.
+        digest = hashlib.sha1(repr(transform).encode()).hexdigest()[:8]
+        name += f"__aug{augment_view}_{'+'.join(augment)}_{digest}"
         torch.manual_seed(augment_view)  # the same view on a rerun
     path = Path(cache_dir) / f"{name}.npz"
     if path.exists():
@@ -99,7 +114,7 @@ def cached_image_features(
         df["image_path"].tolist(),
         batch_size,
         num_workers,
-        augment=augment_view is not None,
+        augment=transform,
     )
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez(path, file_names=df["file_name"].to_numpy(dtype=str), features=features)

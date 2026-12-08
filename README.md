@@ -44,6 +44,29 @@ Samples `num_images` images (300,000 in `config.yaml`) from every country in OSV
   OSV-5M's zips; the metadata CSVs (~3 GB) are cached by Hugging Face. Images already on disk are
   skipped, so a rerun resumes, and a larger `num_images` keeps the earlier sample and adds to it.
 
+For a quick run on a CPU, [`config.small.yaml`](config.small.yaml) is the same settings with
+5,000 images in `data/osv5m_small` and `outputs/osv5m_small`.
+
+## Preprocessing
+
+```bash
+uv run preprocess clahe sharpen denoise segment --config config.small.yaml
+```
+
+Writes a processed copy of `data_dir` per method to `<data_dir>_<method>/` (same file names, same
+`metadata.csv`) with a `config.yaml` that has its own `output_dir` and `cache_dir`, then prints the
+`train` command for it. The own cache matters: features are cached by file name, which every
+variant shares.
+
+| Method | What it does |
+| --- | --- |
+| `clahe` | contrast-limited adaptive histogram equalisation of lightness (LAB), for signs and markings in shade or haze |
+| `sharpen` | unsharp mask (sigma 2, amount 0.5), for crisper text and edges |
+| `denoise` | OpenCV non-local means, removes noise and JPEG blocking but keeps edges |
+| `segment` | SegFormer-B0 (Cityscapes) keeps road, sidewalk, building, wall, fence, pole, traffic light/sign, vegetation, terrain; sky, people and vehicles become CLIP's mean colour |
+
+Images already written are skipped, so delete a variant's folder after changing its method.
+
 ## Train
 
 ```bash
@@ -112,6 +135,7 @@ If a config cannot be loaded (missing file, bad YAML, missing or unknown keys, u
 
 ```bash
 uv run python tests/test_data.py
+uv run python tests/test_preprocess.py
 ```
 
 ## Formatting
@@ -126,11 +150,13 @@ uvx ruff check --fix && uvx ruff format
 
 ```
 config.yaml                     settings
+config.small.yaml               the same with 5,000 images, for quick runs
 src/dig_image_project/
   __init__.py                   predict code, kept for later (no script yet)
   config.py                     Config, loaded from config.yaml
   data/osv5m.py                 OSV-5M sampling, split and download (prepare-data)
   data/dataset.py               metadata.csv, its split and CLIP features (train and evaluate)
+  data/preprocess.py            CLAHE, sharpen, denoise, segment variants (preprocess)
   model/encoder.py              CLIP features (cached) and the zero-shot baseline
   model/probes.py               MLP probe, LightGBM, grid search, saved head files
   training/train.py             training pipeline (ends with an evaluation)
@@ -138,7 +164,9 @@ src/dig_image_project/
   scripts/run_prepare.py        `uv run prepare-data`
   scripts/run_train.py          `uv run train`
   scripts/run_eval.py           `uv run evaluate`
+  scripts/run_preprocess.py     `uv run preprocess`
 tests/test_data.py              sampling and val split checks
+tests/test_preprocess.py        filter and variant folder checks
 ```
 
 ## Credits

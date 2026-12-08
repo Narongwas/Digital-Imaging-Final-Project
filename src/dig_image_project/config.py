@@ -15,6 +15,7 @@ class Config:
     batch_size: int
     num_workers: int
     augment_views: int
+    augment: list[str]
     num_images: int
     train_size: float
     val_size: float
@@ -31,6 +32,8 @@ class Config:
 
 
 HEADS = ("zero_shot", "lightgbm", "mlp")
+# Train-image augmentations, built in model/encoder.py (AUGMENTATIONS).
+AUGMENTS = ("crop", "color_jitter", "gaussian_blur")
 
 
 def load_config(path: str) -> Config:
@@ -38,6 +41,10 @@ def load_config(path: str) -> Config:
         cfg = Config(**yaml.safe_load(f))
     if not cfg.heads or set(cfg.heads) - set(HEADS):
         raise ValueError(f"heads must be a non-empty list of {HEADS}, got {cfg.heads}")
+    if not isinstance(cfg.augment, list) or set(cfg.augment) - set(AUGMENTS):
+        raise ValueError(f"augment must be a list of {AUGMENTS}, got {cfg.augment}")
+    if cfg.augment_views and not cfg.augment:
+        raise ValueError("augment_views > 0 needs at least one augment")
     taus = cfg.mlp_logit_adjust_tau
     # Distinct: each value names an MLP head and its files.
     if not isinstance(taus, list) or not taus or len(set(taus)) < len(taus):

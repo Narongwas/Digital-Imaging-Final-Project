@@ -12,3 +12,6 @@ wheels/
 # Datasets, weights, run outputs
 /data/
 outputs/
+
+# Figures and slides, kept local
+/asset/

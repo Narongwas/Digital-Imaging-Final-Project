@@ -1,5 +1,6 @@
-"""Count OSV-5M images and sequences per country by streaming train.csv (no file saved).
-Usage: curl -sL https://huggingface.co/datasets/osv5m/osv5m/resolve/main/train.csv | python scripts/count_osv5m_countries.py scripts/osv5m_train_counts.json"""
+"""Count OSV-5M images and sequences per country by streaming train.csv or test.csv (no file saved).
+Usage: curl -sL https://huggingface.co/datasets/osv5m/osv5m/resolve/main/train.csv | python scripts/count_osv5m_countries.py scripts/osv5m_train_counts.json
+(test.csv into scripts/osv5m_test_counts.json the same way)"""
 
 import csv
 import io

@@ -7,24 +7,31 @@ output_dir: outputs/osv5m
 cache_dir: outputs/osv5m/feature_cache # CLIP features, reused across runs
 
 clip_model: "geolocal/StreetCLIP" # frozen encoder
+# Frozen segmentation model of the mlp_seg and mlp_seg_cnn heads: the share of each image's pixels
+# per class (150 ADE20K classes) and its class map, cached like the CLIP features. Runs only when heads lists one.
+seg_model: "nvidia/segformer-b0-finetuned-ade-512-512"
 batch_size: 32 # images per CLIP forward pass
-num_workers: 2 # image-loading processes
-# Extra random views (crop, brightness/contrast, blur) of each train image for the heads to fit on;
-# each is a CLIP pass over train, cached like the clean features. 0 = off. Val and test stay clean.
+num_workers: 3 # image-loading processes; the GPU is the limit: 6 was no faster and took 0.7 GB more RAM
+# Extra random views (brightness/contrast, blur) of each train image for the heads to fit on; each
+# is a CLIP pass over train (and a SegFormer pass per seg head, segmenting the augmented image), cached like the clean features. 0 = off. Val and test stay clean.
 augment_views: 1
 
 # prepare-data: images sampled from every country, up to the same number per country.
 # Train and val come from OSV-5M's train.csv (val takes whole Mapillary sequences), test from
 # its test.csv. Change num_images, then run prepare-data again: a larger value keeps the
 # images already downloaded and adds new ones.
-num_images: 400000 # train + val + test
+num_images: 500000 # train + val + test
 train_size: 0.7
 val_size: 0.15 # test gets the rest
 
-# Classifier heads on the CLIP features, any of: zero_shot, lightgbm, mlp. Each listed head
-# is scored on the test split; lightgbm and mlp are also tuned by grid search and saved for
-# `predict` (<output_dir>/lightgbm_head.pkl, <output_dir>/clip_vitl14_mlp_tau<tau>_probe.pt).
-heads: [zero_shot, mlp]
+# Classifier heads on the CLIP features, any of: zero_shot, linear_probe, mlp, mlp_seg, mlp_seg_cnn.
+# Each listed head is scored on the test split; all but zero_shot are also tuned by grid search
+# and saved for `predict` (<output_dir>/clip_vitl14_<head>_tau<tau>_probe.pt).
+# linear_probe is mlp without hidden layers (LayerNorm, then one linear layer; linear_probe_tau<tau>).
+# mlp_seg is mlp on the CLIP features plus seg_model's class shares of the whole image, 150-d
+# (mlp_seg_tau<tau>). mlp_seg_cnn adds a MobileNetV3-Small, trained with the MLP, on seg_model's
+# 64 x 64 class maps (mlp_seg_cnn_tau<tau>; not supported by predict yet).
+heads: [linear_probe, mlp, mlp_seg, mlp_seg_cnn]
 
 zero_shot_templates:
   - A Street View photo in {country}.
@@ -35,9 +42,9 @@ zero_shot_templates:
 
 # Grid searches pick the best validation balanced accuracy (mean recall per country, 4 decimals),
 # ties by macro F1.
-mlp_grid: # 1 candidate (paper: 32)
-  hidden_dim: [512]
-  num_layers: [2]
+mlp_grid: # 1 candidate (paper: 32); linear_probe uses only its lr
+  hidden_dim: [1024]
+  num_layers: [3]
   dropout: [0.2]
   activation: [silu]
   lr: [0.0005] # learning rate; one value, e.g. [0.001], to fix it
@@ -51,7 +58,7 @@ mlp_patience: 30
 # countries (balanced accuracy). 0 = plain cross-entropy; the paper's default is 1.
 # Each value is its own MLP head, mlp_tau<tau> (mlp_tau0, mlp_tau1), with its own grid search,
 # saved probe and row in results.csv, so the values compare on test.
-mlp_logit_adjust_tau: [0, 1]
+mlp_logit_adjust_tau: [1]
 # Any class in torch.optim; the other keys are its arguments (lr comes from mlp_grid).
 mlp_optimizer:
   name: AdamW # e.g. Adam, SGD (add momentum: 0.9), RMSprop
@@ -62,14 +69,3 @@ mlp_scheduler:
   name: ReduceLROnPlateau
   mode: min # stepped with val loss: lower is better
   patience: 3 # must be well below mlp_patience, or early stopping fires before lr drops
-
-# One candidate: LightGBM grows a tree per class per round, slow with ~220 countries.
-# Paper grid (8 candidates): n_estimators [200, 400], num_leaves [31, 63], learning_rate [0.03, 0.1].
-lightgbm_grid:
-  n_estimators: [200]
-  num_leaves: [31]
-  learning_rate: [0.1]
-  subsample: [0.9]
-  colsample_bytree: [0.9]
-  # gpu: OpenCL, built into the PyPI lightgbm wheel; needs an OpenCL driver, else use [cpu].
-  device_type: [gpu]

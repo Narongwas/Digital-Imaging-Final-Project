@@ -1,5 +1,8 @@
-"""OSV-5M train split: images per country, sorted, before the per-country cap (paper style).
-Usage: python scripts/plot_osv5m_distribution.py scripts/osv5m_train_counts.json asset"""
+"""OSV-5M images per country, sorted, before the per-country cap (paper style).
+Usage: uv run --with matplotlib python scripts/plot_osv5m_distribution.py \
+    scripts/osv5m_train_counts.json asset [scripts/osv5m_test_counts.json]
+Run from the project root (reads config.yaml). Draws train.csv (train + val), or with the test
+counts test.csv, into OUTPUT_DIR/osv5m_country_distribution.* or osv5m_test_country_distribution.*."""
 
 import json
 import sys
@@ -8,12 +11,18 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import yaml
 from matplotlib.ticker import FuncFormatter, LogLocator
 
 src, outdir = sys.argv[1], sys.argv[2]
 with open(src, encoding="utf-8") as f:
-    d = json.load(f)
-items = sorted(d["counts"].items(), key=lambda x: (-x[1], x[0]))
+    counts = train_counts = json.load(f)["counts"]
+test = len(sys.argv) > 3
+if test:
+    with open(sys.argv[3], encoding="utf-8") as f:
+        counts = json.load(f)["counts"]
+prefix = "osv5m_test_" if test else "osv5m_"
+items = sorted(counts.items(), key=lambda x: (-x[1], x[0]))
 codes = [k for k, _ in items]
 vals = [v for _, v in items]
 n = len(vals)
@@ -30,7 +39,16 @@ def cap_for(counts, t):
     return lo
 
 
-cap = cap_for(vals, round(400000 * 0.85))
+with open("config.yaml", encoding="utf-8") as f:
+    cfg = yaml.safe_load(f)
+# Sized and filtered as prepare-data does: train + val take num_images * (train_size + val_size)
+# from train.csv; test takes the rest from test.csv, minus the countries train.csv lacks.
+pool_size = round(cfg["num_images"] * (cfg["train_size"] + cfg["val_size"]))
+if test:
+    kept = {k: v for k, v in counts.items() if k in train_counts}
+    cap = cap_for(list(kept.values()), cfg["num_images"] - pool_size)
+else:
+    kept, cap = counts, cap_for(list(counts.values()), pool_size)
 
 names = {
     "US": "United States",
@@ -43,13 +61,20 @@ names = {
     "AW": "Aruba",
     "BQ": "Caribbean Netherlands",
     "ER": "Eritrea",
+    "AU": "Australia",
+    "BR": "Brazil",
+    "CA": "Canada",
+    "MF": "Saint Martin",
+    "AI": "Anguilla",
+    "VA": "Vatican City",
+    "SY": "Syria",
 }
 top, bottom = list(range(5)), list(range(n - 5, n))
 
 plt.rcParams.update(
     {
         "font.family": "serif",
-        "font.serif": ["Times New Roman"],
+        "font.serif": ["Times New Roman", "Liberation Serif"],  # same metrics as Times
         "font.size": 8,
         "axes.linewidth": 0.6,
         "ytick.direction": "out",  # out: ticks stay off the bars
@@ -93,7 +118,14 @@ def block(x0, title, idx, width=0.235, y0=0.965, step=0.062):
     )
     for r, i in enumerate(idx, 1):
         y = y0 - r * step
-        ax.text(x0, y, names[codes[i]], transform=ax.transAxes, fontsize=7, va="top")
+        ax.text(
+            x0,
+            y,
+            names.get(codes[i], codes[i]),
+            transform=ax.transAxes,
+            fontsize=7,
+            va="top",
+        )
         ax.text(
             x0 + width,
             y,
@@ -107,7 +139,7 @@ def block(x0, title, idx, width=0.235, y0=0.965, step=0.062):
 
 block(0.47, "Most images", top)
 block(0.745, "Fewest images", bottom)
-fig.savefig(f"{outdir}/osv5m_country_distribution.png", dpi=300)
+fig.savefig(f"{outdir}/{prefix}country_distribution.png", dpi=300)
 plt.rcParams["svg.fonttype"] = "none"  # keep text as editable text, not outlines
-fig.savefig(f"{outdir}/osv5m_country_distribution.svg")
+fig.savefig(f"{outdir}/{prefix}country_distribution.svg")
 print("bottom", [(codes[i], vals[i]) for i in range(n - 7, n)])

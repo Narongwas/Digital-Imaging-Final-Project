@@ -1,6 +1,8 @@
 """OSV-5M statistics before and after the per-country cap, drawn as a paper-style (booktabs) table.
-Usage: python scripts/plot_osv5m_statistics.py scripts/osv5m_train_counts.json asset
-Writes OUTPUT_DIR/osv5m_statistics_table.{png,svg}."""
+Usage: uv run --with matplotlib python scripts/plot_osv5m_statistics.py \
+    scripts/osv5m_train_counts.json asset [scripts/osv5m_test_counts.json]
+Run from the project root (reads config.yaml). Writes OUTPUT_DIR/osv5m_statistics_table.{png,svg}
+for train + val (train.csv), or with the test counts OUTPUT_DIR/osv5m_test_statistics_table.*."""
 
 import json
 import statistics as st
@@ -10,10 +12,16 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import yaml
 
 src, outdir = sys.argv[1], sys.argv[2]
 with open(src, encoding="utf-8") as f:
-    counts = json.load(f)["counts"]
+    counts = train_counts = json.load(f)["counts"]
+test = len(sys.argv) > 3
+if test:
+    with open(sys.argv[3], encoding="utf-8") as f:
+        counts = json.load(f)["counts"]
+prefix = "osv5m_test_" if test else "osv5m_"
 
 
 def cap_for(values, total):
@@ -28,10 +36,17 @@ def cap_for(values, total):
     return lo
 
 
-cap = cap_for(
-    list(counts.values()), round(400000 * 0.85)
-)  # train + val share of the 400k sample
-capped = {k: min(v, cap) for k, v in counts.items()}
+with open("config.yaml", encoding="utf-8") as f:
+    cfg = yaml.safe_load(f)
+# Sized and filtered as prepare-data does: train + val take num_images * (train_size + val_size)
+# from train.csv; test takes the rest from test.csv, minus the countries train.csv lacks.
+pool_size = round(cfg["num_images"] * (cfg["train_size"] + cfg["val_size"]))
+if test:
+    kept = {k: v for k, v in counts.items() if k in train_counts}
+    cap = cap_for(list(kept.values()), cfg["num_images"] - pool_size)
+else:
+    kept, cap = counts, cap_for(list(counts.values()), pool_size)
+capped = {k: min(v, cap) for k, v in kept.items()}
 
 
 def stats(c):
@@ -67,14 +82,14 @@ rows = [
     (
         "Max. images per country",
         f"{g(b['max'])} (United States)",
-        f"{g(a['max'])} ({a['nmax']} countries)",
+        f"{g(a['max'])} ({a['nmax']} {'country' if a['nmax'] == 1 else 'countries'})",
     ),
     (
         "Min. images per country",
-        f"{g(b['min'])} ({b['nmin']} countries)",
-        f"{g(a['min'])} ({a['nmin']} countries)",
+        f"{g(b['min'])} ({b['nmin']} {'country' if b['nmin'] == 1 else 'countries'})",
+        f"{g(a['min'])} ({a['nmin']} {'country' if a['nmin'] == 1 else 'countries'})",
     ),
-    ("Median images per country", f"{b['median']:,.1f}", g(a["median"])),
+    ("Median images per country", f"{b['median']:,.1f}", f"{a['median']:,.1f}"),
     (
         "Mean ± SD per country",
         f"{g(b['mean'])} ± {g(b['sd'])}",
@@ -97,7 +112,7 @@ rows = [
 plt.rcParams.update(
     {
         "font.family": "serif",
-        "font.serif": ["Times New Roman"],
+        "font.serif": ["Times New Roman", "Liberation Serif"],  # same metrics as Times
         "font.size": 9,
         "svg.fonttype": "none",
         "savefig.bbox": "tight",
@@ -146,6 +161,6 @@ fig.set_size_inches(W, y + 0.05)
 ax.set_xlim(0, W)
 ax.set_ylim(y + 0.05, 0)
 
-fig.savefig(f"{outdir}/osv5m_statistics_table.png", dpi=300)
-fig.savefig(f"{outdir}/osv5m_statistics_table.svg")
+fig.savefig(f"{outdir}/{prefix}statistics_table.png", dpi=300)
+fig.savefig(f"{outdir}/{prefix}statistics_table.svg")
 print("cap", cap, "rows", len(rows))

@@ -12,6 +12,7 @@ class Config:
     output_dir: str
     cache_dir: str
     clip_model: str
+    seg_model: str
     batch_size: int
     num_workers: int
     augment_views: int
@@ -27,10 +28,9 @@ class Config:
     mlp_max_epochs: int
     mlp_patience: int | None
     mlp_logit_adjust_tau: list[float]
-    lightgbm_grid: dict[str, list]
 
 
-HEADS = ("zero_shot", "lightgbm", "mlp")
+HEADS = ("zero_shot", "linear_probe", "mlp", "mlp_seg", "mlp_seg_cnn")
 
 
 def load_config(path: str) -> Config:

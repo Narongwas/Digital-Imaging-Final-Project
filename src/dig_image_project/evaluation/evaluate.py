@@ -1,8 +1,8 @@
 """Evaluation: score the heads in `heads` on the test split.
 
 `evaluate` loads the heads that `train` saved in <output_dir> (`mlp` = mlp_tau<tau> for each
-`mlp_logit_adjust_tau` value); `train` calls write_reports
-directly after fitting. Outputs in <output_dir>: results.csv (test top-1 and top-5 accuracy
+`mlp_logit_adjust_tau` value, `linear_probe` = linear_probe_tau<tau>, `mlp_seg` = mlp_seg_tau<tau>,
+`mlp_seg_cnn` = mlp_seg_cnn_tau<tau>); `train` calls write_reports directly after fitting. Outputs in <output_dir>: results.csv (test top-1 and top-5 accuracy
 weighted precision/recall/F1, balanced accuracy and macro F1 per head) and, per head, <head>_classification_report.txt,
 <head>_confusion_matrix.csv and <head>_test_predictions.csv.
 """
@@ -22,7 +22,13 @@ from sklearn.metrics import (
 from dig_image_project.config import Config
 from dig_image_project.data.dataset import load_features
 from dig_image_project.model.encoder import zero_shot
-from dig_image_project.model.probes import head_file, load_head, macro_scores, mlp_heads
+from dig_image_project.model.probes import (
+    MLPClassifier,
+    head_encoder,
+    head_file,
+    macro_scores,
+    mlp_heads,
+)
 
 
 def scores(y_true: np.ndarray, proba: np.ndarray) -> dict[str, float]:
@@ -95,19 +101,24 @@ def write_reports(
 def evaluate(cfg: Config) -> pd.DataFrame:
     """Score the saved heads (and zero-shot) on the test split, without retraining."""
     out = Path(cfg.output_dir)
-    countries, parts, X, y, model = load_features(cfg)
+    countries, parts, X, y, model, extra = load_features(cfg)
     class_names = countries["country_code"].tolist()
     probas = {}
     for head in cfg.heads:
         if head == "zero_shot":
             probas[head] = zero_shot(cfg, model, countries, X["test"])
             continue
-        for name in mlp_heads(cfg) if head == "mlp" else [head]:
-            clf, saved_classes, encoder = load_head(out / head_file(name))
-            if (saved_classes, encoder) != (class_names, cfg.clip_model):
+        X_test = X["test"]
+        if head == "mlp_seg_cnn":
+            X_test = (X_test, extra[head]["test"])
+        elif head in extra:
+            X_test = np.hstack([X_test, extra[head]["test"]])
+        for name in mlp_heads(cfg, head):
+            clf, saved_classes, encoder = MLPClassifier.load(out / head_file(name))
+            if (saved_classes, encoder) != (class_names, head_encoder(cfg, head)):
                 raise ValueError(
                     f"{name} head was trained on {encoder} features with classes {saved_classes}, "
-                    f"but the config uses {cfg.clip_model} and {class_names}"
+                    f"but the config uses {head_encoder(cfg, head)} and {class_names}"
                 )
-            probas[name] = clf.predict_proba(X["test"])
+            probas[name] = clf.predict_proba(X_test)
     return write_reports(probas, class_names, parts["test"], y["test"], out)

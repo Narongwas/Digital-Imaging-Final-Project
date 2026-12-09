@@ -10,9 +10,9 @@ from Mapillary, ~220 countries). The method is the classification part of
    tower). The default is [StreetCLIP](https://huggingface.co/geolocal/StreetCLIP)
    (`geolocal/StreetCLIP`): CLIP ViT-L/14 at 336 px, further trained on street-level images for
    geolocation. GeoSEAN's `openai/clip-vit-large-patch14` (224 px) also works: set `clip_model`.
-2. Three classifiers on those features: CLIP zero-shot (5 prompt templates), LightGBM and an MLP
-   probe. LightGBM and the MLP are tuned by grid search; each picks the best validation balanced
-   accuracy (mean recall per country).
+2. Classifiers on those features: CLIP zero-shot (5 prompt templates), a linear probe and an MLP
+   probe. The probes are tuned by grid search; each picks the best validation balanced accuracy
+   (mean recall per country).
 3. Test top-1 and top-5 accuracy, weighted precision, recall and F1, balanced accuracy and macro F1,
    a per-country report and a confusion matrix.
 
@@ -55,7 +55,8 @@ uv run train
 ```
 
 All settings are in [`config.yaml`](config.yaml). `heads` picks the classifier heads to run: any of
-`zero_shot`, `lightgbm`, `mlp` (`[zero_shot, mlp]` in `config.yaml`).
+`zero_shot`, `linear_probe`, `mlp`, `mlp_seg`, `mlp_seg_cnn`
+(`[linear_probe, mlp, mlp_seg, mlp_seg_cnn]` in `config.yaml`).
 
 - **MLP**: 1 candidate per τ (`hidden_dim` 512, 2 layers, SiLU, dropout 0.2, lr 5e-4), AdamW, up to 120 epochs.
   `ReduceLROnPlateau` lowers the learning rate when validation loss stalls; early stopping ends a
@@ -68,11 +69,34 @@ All settings are in [`config.yaml`](config.yaml). `heads` picks the classifier h
   `0` is plain cross-entropy, `1` the paper's default. Each listed value is its own MLP head,
   `mlp_tau<τ>`: `[0, 1]` in `config.yaml` trains `mlp_tau0` and `mlp_tau1`, each with its own
   grid search and saved probe, side by side in `results.csv`.
-- **LightGBM** grows one tree per class per round, so its grid is cut to one candidate. It runs on
-  the GPU through OpenCL; set `device_type: [cpu]` without an OpenCL driver.
-- **`augment_views`** adds that many random views of each train image (random crop, brightness and
-  contrast, blur; never a horizontal flip, which swaps the side of the road). Each view is one more
-  CLIP pass over train, cached in its own file; val and test always use the clean images.
+- **`linear_probe`** is the MLP without hidden layers: LayerNorm, then one linear layer from the
+  1024-d CLIP features to the countries (softmax regression), with the same loss, τ, optimizer and
+  epochs. Of `mlp_grid` it uses only `lr`. Beside `mlp` it shows what the hidden layers add over
+  the features alone. Its heads are `linear_probe_tau<τ>`.
+- **`mlp_seg`** is the MLP on the CLIP features plus 150 more: the share of each image's pixels in
+  each ADE20K class (road, sky, tree, ...), from the frozen `seg_model` (SegFormer-b0). Its heads are
+  `mlp_seg_tau<τ>`, beside `mlp_tau<τ>` in `results.csv`. The shares are computed once per image and
+  per augmented view (from the augmented image, as CLIP sees it) and cached, and standardized with one std for
+  all of them (a per-class std would blow up classes rare in train); the first run takes about 1.5 h
+  for 500,000 images.
+- **`mlp_seg_cnn`** gives the MLP, beside the CLIP features, a MobileNetV3-Small's 576-d reading of the
+  SegFormer map itself (64 × 64, each pixel's class as a learned 16-d vector), so it sees the
+  layout of the scene, not only class shares. The MobileNet is trained from scratch together with the
+  MLP (same τ, optimizer and epochs, the MobileNet in bf16); an augmented view has the map of its
+  augmented image. Its heads are
+  `mlp_seg_cnn_tau<τ>`; `predict` does not support them yet. The maps need their own SegFormer pass
+  (about 1.5 h, 2 GB cached). Time per epoch is not yet measured with the MobileNet (the ResNet-18
+  it replaced took about 100 s, up to 3.4 h per τ at 120 epochs).
+- **`augment_views`** adds that many random views of each train image (brightness and contrast,
+  blur; never a horizontal flip, which swaps the side of the road). A view's random draws are
+  seeded by the file name and view number, so every pass sees the same augmented image: CLIP
+  and SegFormer, whose seg inputs then describe that image, not the clean one. Each view is
+  one more CLIP pass over train (and SegFormer pass, for a seg head), cached in its own file; val
+  and test always use the clean images.
+- **Speed**: the CLIP vision tower runs in fp16, compiled (`torch.compile`, about a minute's warm-up
+  per pass), about 43 images/s on an RTX 5060 Laptop on battery; the GPU, not image loading, is the
+  limit. Features are cached in float16 and the MLP trains on them in fp16 on the GPU, to fit in
+  14 GB of RAM and 8 GB of GPU memory.
 - **Changing `clip_model`** computes new features (cached per encoder) and needs a new `train`:
   `evaluate` refuses heads saved with another encoder.
 
@@ -84,10 +108,12 @@ Outputs in `outputs/osv5m/`:
 | `results.csv` | test top-1 and top-5 accuracy, weighted precision, recall, F1, balanced accuracy and macro F1 per head (the last two only over the countries in test) |
 | `<head>_classification_report.txt`, `<head>_test_predictions.csv` | each head per country and per image |
 | `<head>_confusion_matrix.csv` | image counts, rows = true country, columns = predicted |
-| `lightgbm_grid_search.csv`, `mlp_tau<τ>_grid_search.csv` | validation scores of every candidate |
-| `clip_vitl14_mlp_tau<τ>_probe.pt`, `lightgbm_head.pkl` | the trained heads (file name after GeoSEAN's `clip_vitl14_mlp_probe.pt`, whatever the encoder) |
+| `<head>_tau<τ>_grid_search.csv` | validation scores of every candidate |
+| `clip_vitl14_linear_probe_tau<τ>_probe.pt`, `clip_vitl14_mlp_tau<τ>_probe.pt`, `clip_vitl14_mlp_seg_tau<τ>_probe.pt`, `clip_vitl14_mlp_seg_cnn_tau<τ>_probe.pt` | the trained heads (file name after GeoSEAN's `clip_vitl14_mlp_probe.pt`, whatever the encoder) |
 | `feature_cache/geolocal__StreetCLIP.npz` | CLIP features, one file per encoder (`/` in `clip_model` becomes `__`), reused by later runs (recomputed when the sample changes) |
-| `feature_cache/geolocal__StreetCLIP__aug<n>.npz` | features of augmented train view n (delete them after changing the augmentation) |
+| `feature_cache/nvidia__segformer-b0-finetuned-ade-512-512.npz` | class shares of `seg_model`, for `mlp_seg` |
+| `feature_cache/nvidia__segformer-b0-finetuned-ade-512-512__map64.npz` | class maps of `seg_model`, 64 × 64 uint8, for `mlp_seg_cnn` |
+| `feature_cache/<any file above>__view<n>.npz` | the same for augmented train view n, CLIP's and SegFormer's (delete them after changing `AUGMENT` in `encoder.py`) |
 
 ## Evaluate
 
@@ -132,7 +158,8 @@ src/dig_image_project/
   data/osv5m.py                 OSV-5M sampling, split and download (prepare-data)
   data/dataset.py               metadata.csv, its split and CLIP features (train and evaluate)
   model/encoder.py              CLIP features (cached) and the zero-shot baseline
-  model/probes.py               MLP probe, LightGBM, grid search, saved head files
+  model/segmentation.py         class shares and maps of a frozen SegFormer (cached), for mlp_seg*
+  model/probes.py               MLP and linear probes, grid search, saved head files
   training/train.py             training pipeline (ends with an evaluation)
   evaluation/evaluate.py        evaluation of the saved heads on the test split
   scripts/run_prepare.py        `uv run prepare-data`

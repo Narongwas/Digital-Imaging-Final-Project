@@ -23,7 +23,9 @@ MAP_SIZE = 64  # side of mlp_seg_cnn's class maps: 2 GB cached for 500k images (
 def class_shares(labels: torch.Tensor, k: int) -> torch.Tensor:
     """(images, k) float32: the share of each of k classes among the pixels of labels
     (images, height, width); each row sums to 1."""
-    counts = torch.stack([torch.bincount(row, minlength=k) for row in labels.flatten(1)])
+    counts = torch.stack(
+        [torch.bincount(row, minlength=k) for row in labels.flatten(1)]
+    )
     return counts.float() / counts.sum(-1, keepdim=True)
 
 

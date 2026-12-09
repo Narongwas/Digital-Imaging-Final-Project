@@ -78,7 +78,9 @@ class SegCNNProbe(nn.Module):
         super().__init__()
         self.embed = nn.Embedding(256, 16)  # any class id a uint8 map can hold
         self.cnn = torchvision.models.mobilenet_v3_small()  # random weights
-        self.cnn.features[0][0] = nn.Conv2d(16, 16, 3, 2, 1, bias=False)  # 16 channels in, not RGB
+        self.cnn.features[0][0] = nn.Conv2d(
+            16, 16, 3, 2, 1, bias=False
+        )  # 16 channels in, not RGB
         self.cnn.classifier = nn.Identity()  # the pooled 576-d features
         self.mlp = MLPProbe(input_dim + 576, num_classes, **mlp_kwargs)
 
